@@ -841,44 +841,30 @@ class MyLocationService : LifecycleService() {
                             myBrake.add(faktNachKmBrakeNechet + 4000)
                             brake500.add(faktNachKmBrakeNechet + 500)
 
-                            if (distance <= faktNachKmBrakeNechet + 498 && distance >= faktNachKmBrakeNechet + 402) {
+                            if (distance <= faktNachKmBrakeNechet + 500 && distance >= faktNachKmBrakeNechet + 402) {
                                 brakeFieldData.clear()
 
                                 brakeFieldData.add(customFieldBrake500)
 
                             }
 
-                            if (brakeBoolean) {
+                            if (brakeBoolean && brakeFieldData.isNotEmpty()) {
+                                val actualText = brakeFieldData[0]
 
-                                if (brakeFieldData.isNotEmpty()) {
-                                    customField2Brake500 = brakeFieldData[0]
-
-                                    var soundId = 0
-
-                                    when (customField2Brake500) {
-                                        "Проба тормозов" -> {
-
-                                            Log.d("MyLog24", "soundSpinnerBrake500 = Проба тормозов")
-
-                                            soundId = trackSoundsMap[9]!!
-                                            soundQueue.trySend(soundId)
-                                            brakeFieldData.removeAt(0)
-                                            brakeBoolean = false
-
-                                        }
-                                        "Оживление тормозов" -> {
-
-                                            Log.d("MyLog24", "soundSpinnerBrake500 = Оживление тормозов")
-
-                                            soundId = trackSoundsMap[10]!!
-                                            soundQueue.trySend(soundId)
-                                            brakeFieldData.removeAt(0)
-                                            brakeBoolean = false
-
-                                        }
+                                when (actualText) {
+                                    "Проба тормозов" -> {
+                                        Log.d("MyLog158", "Озвучиваем: Проба тормозов")
+                                        trackSoundsMap[9]?.let { soundQueue.trySend(it) }
+                                        brakeFieldData.clear()
+                                        brakeBoolean = false
+                                    }
+                                    "Оживление тормозов" -> {
+                                        Log.d("MyLog158", "Озвучиваем: Оживление тормозов")
+                                        trackSoundsMap[10]?.let { soundQueue.trySend(it) }
+                                        brakeFieldData.clear()
+                                        brakeBoolean = false
                                     }
                                 }
-
                             }
 
                             // Конец расчёта начала Торможения по киллометро
@@ -1791,44 +1777,30 @@ class MyLocationService : LifecycleService() {
                             myBrake.add(faktNachKmBrakeChet - 4000)
                             brake500.add(faktNachKmBrakeChet - 500)
 
-                            if (distance >= faktNachKmBrakeChet - 498 && distance <= faktNachKmBrakeChet - 402) {
+                            if (distance >= faktNachKmBrakeChet - 500 && distance <= faktNachKmBrakeChet - 402) {
                                 brakeFieldData.clear()
 
                                 brakeFieldData.add(customFieldBrake500)
 
                             }
 
-                            if (brakeBoolean) {
+                            if (brakeBoolean && brakeFieldData.isNotEmpty()) {
+                                val actualText = brakeFieldData[0]
 
-                                if (brakeFieldData.isNotEmpty()) {
-                                    customField2Brake500 = brakeFieldData[0]
-
-                                    var soundId = 0
-
-                                    when (customField2Brake500) {
-                                        "Проба тормозов" -> {
-
-                                            Log.d("MyLog24", "soundSpinnerBrake500 = Проба тормозов")
-
-                                            soundId = trackSoundsMap[9]!!
-                                            soundQueue.trySend(soundId)
-                                            brakeFieldData.removeAt(0)
-                                            brakeBoolean = false
-
-                                        }
-                                        "Оживление тормозов" -> {
-
-                                            Log.d("MyLog24", "soundSpinnerBrake500 = Оживление тормозов")
-
-                                            soundId = trackSoundsMap[10]!!
-                                            soundQueue.trySend(soundId)
-                                            brakeFieldData.removeAt(0)
-                                            brakeBoolean = false
-
-                                        }
+                                when (actualText) {
+                                    "Проба тормозов" -> {
+                                        Log.d("MyLog158", "Озвучиваем: Проба тормозов")
+                                        trackSoundsMap[9]?.let { soundQueue.trySend(it) }
+                                        brakeFieldData.clear()
+                                        brakeBoolean = false
+                                    }
+                                    "Оживление тормозов" -> {
+                                        Log.d("MyLog158", "Озвучиваем: Оживление тормозов")
+                                        trackSoundsMap[10]?.let { soundQueue.trySend(it) }
+                                        brakeFieldData.clear()
+                                        brakeBoolean = false
                                     }
                                 }
-
                             }
 
                             // Конец расчёта начала Торможения по киллометро
@@ -43188,55 +43160,46 @@ class MyLocationService : LifecycleService() {
 
         when (isOgranichenie) {
             15 -> {
-//                playSound(ogr15)
                 val soundId = trackSoundsMap[14]!!
                 soundQueue.trySend(soundId)
                 isOgranichenie = 0
             }
             25 -> {
-//                playSound(ogr25)
                 val soundId = trackSoundsMap[15]!!
                 soundQueue.trySend(soundId)
                 isOgranichenie = 0
             }
             40 -> {
-//                playSound(ogr40)
                 val soundId = trackSoundsMap[16]!!
                 soundQueue.trySend(soundId)
                 isOgranichenie = 0
             }
             50 -> {
-//                playSound(ogr50)
                 val soundId = trackSoundsMap[17]!!
                 soundQueue.trySend(soundId)
                 isOgranichenie = 0
             }
             55 -> {
-//                playSound(ogr55)
                 val soundId = trackSoundsMap[18]!!
                 soundQueue.trySend(soundId)
                 isOgranichenie = 0
             }
             60 -> {
-//                playSound(ogr60)
                 val soundId = trackSoundsMap[19]!!
                 soundQueue.trySend(soundId)
                 isOgranichenie = 0
             }
             65 -> {
-//                playSound(ogr65)
                 val soundId = trackSoundsMap[20]!!
                 soundQueue.trySend(soundId)
                 isOgranichenie = 0
             }
             70 -> {
-//                playSound(ogr70)
                 val soundId = trackSoundsMap[21]!!
                 soundQueue.trySend(soundId)
                 isOgranichenie = 0
             }
             75 -> {
-//                playSound(ogr75)
                 val soundId = trackSoundsMap[22]!!
                 soundQueue.trySend(soundId)
                 isOgranichenie = 0

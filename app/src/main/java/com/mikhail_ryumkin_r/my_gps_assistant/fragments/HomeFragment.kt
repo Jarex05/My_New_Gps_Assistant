@@ -303,7 +303,7 @@ class HomeFragment : Fragment() {
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
                     builder.setSpan(
-                        RelativeSizeSpan(1.50f), // Увеличиваем размер на 25% (крупнее остального текста)
+                        RelativeSizeSpan(1.40f), // Увеличиваем размер на 25% (крупнее остального текста)
                         speedStart,
                         builder.length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
@@ -321,7 +321,7 @@ class HomeFragment : Fragment() {
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     )
                     builder.setSpan(
-                        RelativeSizeSpan(1.30f), // Чуть больше обычного текста (1.05), но меньше скорости (1.25)
+                        RelativeSizeSpan(1.20f), // Чуть больше обычного текста (1.05), но меньше скорости (1.25)
                         coordsStart,
                         builder.length,
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
