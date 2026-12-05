@@ -59,6 +59,11 @@ configurations {
 
 dependencies {
 
+    // Codex: извлекаем текст ДУ-61 на поддерживаемых версиях Android.
+    implementation(libs.pdfbox.android) {
+        // Codex: для чтения текстовой таблицы не нужны модули проверки подписей и шифрования.
+        exclude(group = "org.bouncycastle")
+    }
     implementation(libs.osmdroid.android)
     implementation(libs.osmbonuspack)
     implementation(libs.androidx.navigation.fragment.ktx)

@@ -11,6 +11,20 @@
 
     </PreferenceCategory>
 
+    <!-- Codex: настройка позволяет сразу вернуться к коротким записанным предупреждениям. -->
+    <SwitchPreferenceCompat
+        android:defaultValue="true"
+        android:key="detailed_advance_warning"
+        android:title="@string/detailed_advance_warning"
+        android:summary="@string/detailed_advance_warning_description"
+        app:iconSpaceReserved="false" />
+
+    <!-- Codex: экран автоматического импорта предупреждений ДУ-61. -->
+    <Preference
+        android:key="du61_import"
+        android:title="@string/du61_settings"
+        app:iconSpaceReserved="false" />
+
     <PreferenceCategory
         android:title="@string/backgroundLimitation">
 

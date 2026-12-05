@@ -1,5 +1,7 @@
 [versions]
-agp = "9.5.1"
+# Codex: библиотека для чтения текстовых PDF на Android.
+pdfbox-android = "2.0.27.0"
+agp = "9.5.3"
 kotlin = "2.2.10"
 coreKtx = "1.16.0"
 junit = "4.13.2"
@@ -33,6 +35,7 @@ lifecycle-runtime-ktx = "2.11.0"
 
 
 [libraries]
+pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfbox-android" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 lifecycle-service = { group = "androidx.lifecycle", name = "lifecycle-service", version.ref = "lifecycle-service" }
 lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle-runtime-ktx" }

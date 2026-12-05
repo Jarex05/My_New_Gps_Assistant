@@ -84,12 +84,13 @@
         app:layout_constraintStart_toStartOf="@+id/textView2"
         app:layout_constraintTop_toBottomOf="@+id/textView2" />
 
+    <!-- Codex: используем ресурс для декоративного разделителя. -->
     <TextView
         android:id="@+id/textView2"
         android:layout_width="335dp"
         android:layout_height="18dp"
         android:layout_marginTop="20dp"
-        android:text="---------------------------------------"
+        android:text="@string/settings_divider"
         app:layout_constraintStart_toStartOf="@+id/edKmSave"
         app:layout_constraintTop_toBottomOf="@+id/edKmSave" />
 

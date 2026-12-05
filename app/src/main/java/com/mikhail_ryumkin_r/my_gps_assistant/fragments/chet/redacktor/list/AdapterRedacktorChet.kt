@@ -10,6 +10,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemRedacktorChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.ListItemRedacktorChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.MyDbManagerRedacktor
+import java.util.Locale
 
 class AdapterRedacktorChet(listMain: ArrayList<ListItemRedacktorChet>, private var listRedacktorFragmentChet: ListRedacktorFragmentChet) : RecyclerView.Adapter<AdapterRedacktorChet.MyViewHolder>() {
     private var listArray = listMain
@@ -18,8 +19,9 @@ class AdapterRedacktorChet(listMain: ArrayList<ListItemRedacktorChet>, private v
         private val binding = ItemRedacktorChetBinding.bind(view)
 
         fun setData(item: ListItemRedacktorChet) = with(binding){
-            kmItemRedacktorChet.text = item.startChet.toString()
-            pkItemRedacktorChet.text = item.picketStartChet.toString()
+            // Codex: используем цифровой формат маршрутных отметок.
+            kmItemRedacktorChet.text = String.format(Locale.ROOT, "%d", item.startChet)
+            pkItemRedacktorChet.text = String.format(Locale.ROOT, "%d", item.picketStartChet)
             minusItemRedactorChet.text = item.minusChet
             plusItemRedacktorChet.text = item.plusChet
 

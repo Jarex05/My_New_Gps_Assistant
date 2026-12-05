@@ -1,4 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Codex: убраны ресурсы, на которые больше нет ссылок. -->
     <!-- Base application theme. -->
     <style name="Base.Theme.My_Gps_Assistant" parent="Theme.MaterialComponents.Light.NoActionBar">
         <!-- Customize your light theme here. -->
@@ -50,7 +51,6 @@
 <!--        <item name="android:background">@color/white</item>-->
 <!--    </style>-->
 
-    <style name="Theme.My_Gps_Assistant" parent="Base.Theme.My_Gps_Assistant" />
 
     <style name="DialogAnimation">
         <item name="android:windowEnterAnimation">@anim/slide_in</item>

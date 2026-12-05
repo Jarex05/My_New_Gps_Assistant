@@ -5,38 +5,45 @@ import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+import android.database.sqlite.SQLiteException
 import android.location.Location
+import android.location.LocationManager
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.SoundPool
+import android.media.ToneGenerator
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
+import androidx.core.content.edit
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import androidx.preference.PreferenceManager
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY
+import com.mikhail_ryumkin_r.my_gps_assistant.MainApp
 import com.mikhail_ryumkin_r.my_gps_assistant.MainActivity
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbNameClass
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograph
-import com.mikhail_ryumkin_r.my_gps_assistant.fragments.HomeFragment
-import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.FragmentLatLongKmToServiceModel
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModel
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,13 +60,14 @@ import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsC
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.ListItemPantographChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.ListItemPantographNechet
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import java.io.Serializable
 import kotlin.time.Duration.Companion.seconds
 
@@ -68,8 +76,10 @@ import kotlin.time.Duration.Companion.seconds
 class MyLocationService : LifecycleService() {
     private var isOgranichenie: Int = 0
     private var speedLimit = true
-    private var brakeBoolean = false
-    private val allowedSpeeds = setOf(15, 25, 40, 50, 55, 60, 65, 70, 75)
+    // Codex: запрос на озвучивание действует только при обработке одной точки GPS.
+    private var brakeAnnouncementRequested = false
+    // Codex: импорт и озвучивание используют один набор поддерживаемых скоростей.
+    private val allowedSpeeds = MyDbNameClass.ANNOUNCED_LIMITATION_SPEEDS
 
     private var isEnd = false
     private var currentZoneSound: Int = -1
@@ -185,15 +195,7 @@ class MyLocationService : LifecycleService() {
     private var faktNachKmPantographNechet: Int = 0
     private var piketNachKmPantographNechet: Int = 0
 
-    private var titleStartBrakeChet: Int = 0
-    private var piketStartBrakeChet: Int = 0
-    private var faktNachKmBrakeChet: Int = 0
-    private var piketNachKmBrakeChet: Int = 0
 
-    private var titleStartBrakeNechet: Int = 0
-    private var piketStartBrakeNechet: Int = 0
-    private var faktNachKmBrakeNechet: Int = 0
-    private var piketNachKmBrakeNechet: Int = 0
 
     private var isDebag = true
     private var distance: Float = 0.0f
@@ -206,15 +208,33 @@ class MyLocationService : LifecycleService() {
     private var faktStartKmNechet: Int = 0
     private var faktFinishKmNechet: Int = 0
 
-    private var fragmentLatLongToService: String = ""
-    private var isTrack = true
-    private val distanceKmList = ArrayList<ListLatLongKm>()
+    // Codex: Состояние маршрута обновляется в том же потоке, где принимаются точки GPS.
+    private var requestedRouteId: Int? = null
+    private var routeLoadJob: Job? = null
+    // Codex: При смене маршрута отбрасываем незавершённый расчёт.
+    private var routeRevision = 0L
+    private var distanceKmList = emptyList<RoutePoint>()
     private var customFieldData = ArrayList<ListCustomField>()
-    var brakeFieldData = mutableListOf<String>()
-    private lateinit var geoPointsTrack: ArrayList<GeoPoint>
-    var listOgrFakt: MutableList<ListOgrFakt1> = mutableListOf()
-    private val _originalListFlow = MutableStateFlow<List<ListOgrFakt1>>(emptyList())
-    private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private var geoPointsTrack = arrayListOf<GeoPoint>()
+    // Codex: Состояние позиции и ограничений меняется внутри обработчика GPS.
+    private var activeLimitations = emptyList<ListOgrFakt1>()
+    private val locationUpdates = Channel<Location>(Channel.UNLIMITED)
+    private var locationUpdateJob: Job? = null
+
+    // Codex: следим за свежестью координат и питанием только во время активной навигации.
+    private var gpsWatchdog: NavigationGpsWatchdog? = null
+    private var gpsWatchdogJob: Job? = null
+    private var gpsStatus = NavigationGpsStatus.WAITING
+    private var recoveringSession = false
+    private var alarmAfterShutdown = false
+    private var alarmRaisedForLoss = false
+    private var locationUpdatesRequested = false
+    private var nextLocationRequestNanos = 0L
+    private var navigationWakeLock: PowerManager.WakeLock? = null
+    private var nextWakeLockRenewalNanos = 0L
+    private var navigationSoundStream = 0
+    private var alarmTone: ToneGenerator? = null
+    private val alarmHandler = Handler(Looper.getMainLooper())
 
     private var dataListLimitationsChet: List<ListItemLimitationsChet> = emptyList()
     private var dataListBrakesChet: List<ListItemBrakeChet> = emptyList()
@@ -230,13 +250,28 @@ class MyLocationService : LifecycleService() {
 
     private var dataListArray = mutableListOf<ListKm>()
 
-    private var lastLocation: Location? = null
     private lateinit var locProvider: FusedLocationProviderClient
     private lateinit var locRequest: LocationRequest
 
     private lateinit var soundPoolTreck: SoundPool
     private val trackSoundsMap = HashMap<Int, Int>()
     private val soundQueue = Channel<Int>(Channel.UNLIMITED)
+    // Codex: длинное предупреждение поступает одной фразой, с координатами одной записи.
+    private val advanceQueue = Channel<AdvanceNotice>(Channel.UNLIMITED)
+    private val legacyAdvanceQueue = Channel<Int>(Channel.UNLIMITED)
+    private val announcedAdvance = mutableSetOf<Pair<Boolean, Int>>()
+    private var hasAdvanceRoutePosition = false
+    private var advanceVoice: OfflineLimitationVoice? = null
+    private val navigationPreferences by lazy { PreferenceManager.getDefaultSharedPreferences(this) }
+    private val detailedAdvanceEnabled: Boolean
+        get() = navigationPreferences.getBoolean(DETAILED_ADVANCE_KEY, true)
+
+    private data class AdvanceNotice(
+        val limitation: AdvanceLimitation,
+        val routeRevision: Long,
+        val speedSpoken: Boolean = false,
+        val audioStarted: Boolean = false
+    )
 
     private lateinit var myDbManagerLimitations: MyDbManagerLimitations
     private lateinit var myDbManagerPantograph: MyDbManagerPantograph
@@ -256,8 +291,6 @@ class MyLocationService : LifecycleService() {
     private var customField = ""
     private var customField2 = ""
 
-    private var customFieldBrake500 = ""
-    private var customField2Brake500 = ""
 
 //    @SuppressLint("MissingSuperCall")
 //    fun onBind(intent: Intent?): IBinder? {
@@ -265,45 +298,50 @@ class MyLocationService : LifecycleService() {
 //        return null
 //    }
 
-    private val receiverLatLongKmToService = object : BroadcastReceiver(){
-        override fun onReceive(context: Context?, intentLatLongKmToService: Intent?) {
-            if (intentLatLongKmToService?.action == HomeFragment.FRAGMENT_LAT_LONG_KM_TO_SERVICE){
-                val fragmentLatLongKmToService = intentLatLongKmToService.getSerializableExtra(
-                    HomeFragment.FRAGMENT_LAT_LONG_KM_TO_SERVICE) as FragmentLatLongKmToServiceModel
-                if (isTrack && fragmentLatLongToService == "") {
-                    fragmentLatLongToService = fragmentLatLongKmToService.fragmentLatLongKmToService
-                    Log.d("MyLog", "FragmentLatLongKmToService: $fragmentLatLongToService")
-                    isTrack = !isTrack
-                }
+    // Codex: Отменяем загрузку предыдущего маршрута и обновляем данные после полной загрузки нового.
+    private fun loadRoute(routeId: Int?) {
+        if (routeId == requestedRouteId) return
+        requestedRouteId = routeId
+        routeRevision++
+        announcedAdvance.clear()
+        hasAdvanceRoutePosition = false
+        clearAdvanceSpeech()
+        routeLoadJob?.cancel()
+        distanceKmList = emptyList()
+        geoPointsTrack = arrayListOf()
+        distance = 0f
+
+        if (routeId == null) return
+        routeLoadJob = lifecycleScope.launch {
+            val points = try {
+                val track = (application as MainApp).database.getDao().getTrackPoints(routeId)
+                withContext(Dispatchers.Default) { parseRoute(track.orEmpty()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("MyLocationService", "Could not load route $routeId", e)
+                requestedRouteId = null
+                return@launch
             }
+            distanceKmList = points
+            geoPointsTrack = points.mapTo(ArrayList(points.size)) { GeoPoint(it.lat, it.lon) }
         }
     }
 
-    private fun registerLatLongKmToService(){
-        val locFilterLatLongKmToService = IntentFilter(HomeFragment.FRAGMENT_LAT_LONG_KM_TO_SERVICE)
-        LocalBroadcastManager.getInstance(this)
-            .registerReceiver(receiverLatLongKmToService, locFilterLatLongKmToService)
-    }
+    // Codex: Проверяем координаты сохранённого маршрута перед расчётом позиции.
+    private fun parseRoute(track: String): List<RoutePoint> =
+        track.splitToSequence('/').filter { it.isNotBlank() }.map { point ->
+            val fields = point.split(',')
+            require(fields.size == 3)
+            val (latText, lonText, distanceText) = fields
+            val lat = latText.toDouble()
+            val lon = lonText.toDouble()
+            val distance = distanceText.toFloat()
+            require(lat in -90.0..90.0 && lon in -180.0..180.0 && distance.isFinite())
+            RoutePoint(lat, lon, distance)
+        }.toList()
 
-    private suspend fun getLatLongKm() = withContext(Dispatchers.Main) {
-        if (distanceKmList.indices.isEmpty()) {
-            val list = fragmentLatLongToService.split("/")
-            list.forEach {
-                if (it.isEmpty()) return@forEach
-                val points = it.split(",")
-                distanceKmList.add(ListLatLongKm(points[0].toFloat(), points[1].toFloat(), points[2].toFloat()))
-                geoPointsTrack.add(GeoPoint(points[0].toDouble(), points[1].toDouble()))
-            }
-        }
-    }
-
-    data class ListLatLongKm(val lat: Float,
-                                 val long: Float,
-                                 val distKm: Float){
-        override fun toString(): String {
-            return super.toString()
-        }
-    }
+    private data class RoutePoint(val lat: Double, val lon: Double, val distKm: Float)
 
     data class ListCustomField(val km: Int,
                                val customField: String){
@@ -329,7 +367,8 @@ class MyLocationService : LifecycleService() {
         val finish: Int,
         val piketFinish: Int,
         val speed: Int,
-        val id: String = "${idService}_${piketNachalo}"
+        val id: String = "${idService}_${piketNachalo}",
+        val progressPercent: Int = 0
     ) : Serializable {
         override fun toString(): String {
             return super.toString()
@@ -358,6 +397,23 @@ class MyLocationService : LifecycleService() {
     @SuppressLint("MissingSuperCall")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        // Codex: Android может восстановить сервис без Intent; маршрут сохраняем отдельно.
+        val session = navigationSession(this)
+        val routeKey = intent?.getIntExtra(EXTRA_ROUTE_ID, NO_ROUTE)
+            ?: session.getInt(SESSION_ROUTE, NO_SESSION)
+        if (routeKey == NO_SESSION) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val routeId = routeKey.takeIf { it > 0 }
+        if (isRunning) {
+            if (session.getInt(SESSION_ROUTE, NO_SESSION) != routeKey) {
+                session.edit(commit = true) { putInt(SESSION_ROUTE, routeKey) }
+            }
+            loadRoute(routeId)
+            return START_STICKY
+        }
+
         SharedPref.setValueDeleteSpeed(baseContext, 0)
         SharedPref.setValueDeleteId(baseContext, -1)
         SharedPref.setValueUpdateId(baseContext, 0)
@@ -370,43 +426,31 @@ class MyLocationService : LifecycleService() {
         myDbManagerBrake = MyDbManagerBrake(applicationContext)
         myDbManagerLimitations = MyDbManagerLimitations(applicationContext)
         myDbManagerCustomField = MyDbManagerCustomField(applicationContext)
-        startNotification()
-        startLocationUpdates()
-        registerLatLongKmToService()
+        recoveringSession = intent == null
+        if (!publishNavigationNotification()) return START_NOT_STICKY
+        session.edit(commit = true) { putInt(SESSION_ROUTE, routeKey) }
         isRunning = true
+        loadRoute(routeId)
+        gpsWatchdog = NavigationGpsWatchdog(SystemClock.elapsedRealtimeNanos())
+        if (recoveringSession) {
+            Log.i(TAG, "Навигация восстановлена, идентификатор маршрута: $routeKey")
+            alarmRaisedForLoss = true
+            playNavigationAlarm()
+        }
+        startGpsWatchdog()
         return START_STICKY
     }
 
     override fun onCreate() {
         super.onCreate()
-        geoPointsTrack = ArrayList()
         initLocation()
 
         initSoundPoolTreck()
+        if (detailedAdvanceEnabled) advanceVoice = OfflineLimitationVoice(applicationContext)
         startSoundPlaybackWorker()
 
-        // Запускаем ОДИН раз при создании сервиса
-        val uniqueSortedListFlow = _originalListFlow.map { items ->
-            items
-                .associateBy { it.idService }.values
-                .sortedWith(
-                    compareBy(
-                        { it.speed },
-                        { it.nachalo },
-                        { it.piketNachalo },
-                        { it.finish },
-                        { it.piketFinish }
-                    )
-                )
-        }.distinctUntilChanged()
-
-        serviceScope.launch {
-            uniqueSortedListFlow.collect { updatedUniqueList ->
-                listOgrFakt.clear()
-                listOgrFakt.addAll(updatedUniqueList)
-            }
-        }
-
+        // Codex: Завершаем расчёт для текущей точки GPS перед обработкой следующей.
+        locationUpdateJob = lifecycleScope.launch { processLocationUpdates() }
     }
 
     private fun initSoundPoolTreck() {
@@ -464,30 +508,193 @@ class MyLocationService : LifecycleService() {
 
     private fun startSoundPlaybackWorker() {
         lifecycleScope.launch {
-            // Как только в канале появляется ID звука, этот цикл его забирает
-            for (soundId in soundQueue) {
-                // Воспроизводим аудиофайл
-                soundPoolTreck.play(soundId, 1f, 1f, 1, 0, 1f)
-
-                // Фиксированная пауза ПОСЛЕ окончания (или во время) звука.
-                // Например, 2500 миллисекунд (2.5 секунды), чтобы речевое информационное
-                // сообщение успело нормально прозвучать до начала следующего.
-                delay(8.seconds)
+            while (isActive) {
+                // Codex: готовые записи сохраняют прежнюю паузу и приоритет перед ожидающими длинными фразами.
+                select<Unit> {
+                    soundQueue.onReceive { playNavigationClip(it) }
+                    legacyAdvanceQueue.onReceive { if (!detailedAdvanceEnabled) playNavigationClip(it) }
+                    advanceQueue.onReceive { playAdvanceNotice(it) }
+                }
             }
         }
+    }
+
+    private suspend fun playNavigationClip(soundId: Int) {
+        if (gpsStatus != NavigationGpsStatus.AVAILABLE) return
+        navigationSoundStream = soundPoolTreck.play(soundId, 1f, 1f, 1, 0, 1f)
+        delay(8.seconds)
+    }
+
+    private fun queueAdvanceWarning(id: Int, limit: AdvanceLimitation) {
+        if (id <= 0 || !limit.isValid()) return
+        val ahead = limit.metersAhead(distance)
+        val key = limit.oddDirection to id
+        if (ahead > 2100f) announcedAdvance.remove(key)
+        if (ahead > 0f && ahead <= 2000f && announcedAdvance.add(key)) {
+            advanceQueue.trySend(AdvanceNotice(limit, routeRevision))
+        }
+    }
+
+    private fun canPlayAdvance(notice: AdvanceNotice): Boolean =
+        gpsStatus == NavigationGpsStatus.AVAILABLE && detailedAdvanceEnabled && hasAdvanceRoutePosition &&
+            notice.routeRevision == routeRevision &&
+            notice.limitation.oddDirection == (SharedPref.getValue(baseContext) != 0) &&
+            notice.limitation.metersAhead(distance) in 1f..2100f
+
+    private suspend fun playAdvanceNotice(notice: AdvanceNotice) = coroutineScope {
+        if (!canPlayAdvance(notice)) return@coroutineScope
+        val voice = advanceVoice ?: OfflineLimitationVoice(applicationContext).also { advanceVoice = it }
+        val parts = notice.limitation.speechParts()
+        var speedSpoken = notice.speedSpoken
+        var audioStarted = notice.audioStarted
+        val speech = async {
+            if (!speedSpoken) {
+                if (!voice.speak(parts.speed) { audioStarted = true }) return@async false
+                speedSpoken = true
+                // Codex: выдерживаем паузу после полного воспроизведения скорости.
+                delay(500)
+            }
+            if (!canPlayAdvance(notice)) return@async false
+            voice.speak(parts.section) { audioStarted = true }
+        }
+        // Codex: после штатного сообщения продолжаем с места действия, если скорость уже прозвучала.
+        select<Unit> {
+            speech.onAwait { spoken ->
+                if (!spoken && !audioStarted && canPlayAdvance(notice)) {
+                    Log.d(TAG, "Подробная речь не началась, используем короткое предупреждение")
+                    advanceClipId(notice.limitation.speed)?.let { playNavigationClip(it) }
+                }
+            }
+            soundQueue.onReceive { clip ->
+                speech.cancelAndJoin()
+                if (canPlayAdvance(notice)) {
+                    advanceQueue.trySend(notice.copy(speedSpoken = speedSpoken, audioStarted = audioStarted))
+                }
+                playNavigationClip(clip)
+            }
+        }
+    }
+
+    private fun clearAdvanceSpeech() {
+        advanceVoice?.stop()
+        while (advanceQueue.tryReceive().isSuccess) Unit
+        while (legacyAdvanceQueue.tryReceive().isSuccess) Unit
     }
 
     private val locCallback = object : LocationCallback() {
         override fun onLocationResult(lResult: LocationResult) {
             super.onLocationResult(lResult)
-            val currentLocation = lResult.lastLocation
-            val currentLocationNechet = lResult.lastLocation
-            if (lastLocation != null && currentLocation != null && currentLocationNechet != null) {
-                if (currentLocation.speed > 0.4 || isDebag){
+            // Codex: повторы и просроченные точки не считаем восстановлением сигнала.
+            val location = lResult.lastLocation ?: return
+            val watchdog = gpsWatchdog ?: return
+            val now = SystemClock.elapsedRealtimeNanos()
+            if (gpsStatus != NavigationGpsStatus.AVAILABLE && (!hasPreciseLocation() || !gpsProviderEnabled())) return
+            if (!watchdog.acceptFix(location.elapsedRealtimeNanos, now)) return
+            if (gpsStatus != NavigationGpsStatus.AVAILABLE) updateGpsStatus(now)
+            if (gpsStatus == NavigationGpsStatus.AVAILABLE) locationUpdates.trySend(location)
+        }
+    }
 
-                    CoroutineScope(Dispatchers.IO).launch {
-                        getLatLongKm()
+    // Codex: тревога идёт напрямую по каналу будильника, минуя очередь предупреждений.
+    private fun playNavigationAlarm() {
+        stopNavigationAlarm()
+        try {
+            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+            alarmTone = tone
+            if (tone.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, ALARM_DURATION_MILLIS)) {
+                Log.i(TAG, "Запущен сигнал тревоги навигации")
+            } else {
+                Log.w(TAG, "Android не запустил сигнал тревоги")
+            }
+            alarmHandler.postDelayed(::stopNavigationAlarm, ALARM_DURATION_MILLIS.toLong() + 200)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Не удалось воспроизвести сигнал тревоги", e)
+            stopNavigationAlarm()
+        }
+    }
+
+    private fun stopNavigationAlarm() {
+        alarmHandler.removeCallbacksAndMessages(null)
+        alarmTone?.release()
+        alarmTone = null
+    }
+
+    private fun hasPreciseLocation(): Boolean =
+        ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun gpsProviderEnabled(): Boolean =
+        getSystemService(LocationManager::class.java)?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
+
+    private fun startGpsWatchdog() {
+        // Codex: продлеваем ограниченный по времени WakeLock, пока работает сервис.
+        navigationWakeLock = getSystemService(PowerManager::class.java)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:NavigationGps")
+            ?.apply { setReferenceCounted(false) }
+
+        gpsWatchdogJob = lifecycleScope.launch {
+            while (isActive) {
+                val now = SystemClock.elapsedRealtimeNanos()
+                if (now >= nextWakeLockRenewalNanos) {
+                    navigationWakeLock?.acquire(WAKE_LOCK_TIMEOUT_MILLIS)
+                    nextWakeLockRenewalNanos = now + WAKE_LOCK_RENEWAL_NANOS
+                }
+                updateGpsStatus(now)
+                if (gpsStatus != NavigationGpsStatus.NO_PERMISSION &&
+                    gpsStatus != NavigationGpsStatus.DISABLED && !locationUpdatesRequested &&
+                    now >= nextLocationRequestNanos
+                ) {
+                    nextLocationRequestNanos = now + LOCATION_RETRY_NANOS
+                    startLocationUpdates()
+                }
+                delay(1.seconds)
+            }
+        }
+    }
+
+    private fun updateGpsStatus(now: Long) {
+        val watchdog = gpsWatchdog ?: return
+        val status = watchdog.status(now, hasPreciseLocation(), gpsProviderEnabled())
+        if (status == gpsStatus) return
+        gpsStatus = status
+        Log.i(TAG, "Состояние GPS: $status")
+        if (status == NavigationGpsStatus.AVAILABLE) {
+            alarmRaisedForLoss = false
+            recoveringSession = false
+        } else if (status != NavigationGpsStatus.WAITING) {
+            if (navigationSoundStream != 0) soundPoolTreck.stop(navigationSoundStream)
+            while (soundQueue.tryReceive().isSuccess) Unit
+            clearAdvanceSpeech()
+            if (!alarmRaisedForLoss) {
+                alarmRaisedForLoss = true
+                playNavigationAlarm()
+            }
+        }
+        publishNavigationNotification()
+    }
+
+    private fun canProcess(location: Location): Boolean =
+        gpsStatus == NavigationGpsStatus.AVAILABLE &&
+            NavigationGpsWatchdog.isFresh(location.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos())
+
+    private suspend fun processLocationUpdates() {
+        var receivedFirstFix = false
+        for (currentLocation in locationUpdates) {
+            // Codex: не рассчитываем предупреждения по просроченным точкам из очереди.
+            if (!canProcess(currentLocation)) continue
+            val currentLocationNechet = currentLocation
+            if (routeLoadJob?.isActive != true && receivedFirstFix) {
+                val oddDirection = SharedPref.getValue(baseContext) != 0
+                if (currentLocation.speed > 0.4 || isDebag){
+                    // Codex: Дожидаемся чтения базы перед расчётом предупреждений для текущей точки.
+                    val revisionAtStart = routeRevision
+                    try {
+                        if (oddDirection) readNechetRouteTables() else readChetRouteTables()
+                    } catch (e: SQLiteException) {
+                        Log.e("MyLocationService", "Could not read route tables for GPS update", e)
+                        continue
                     }
+                    if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
 
                     val mLoc = Location("").apply {
                         latitude = currentLocation.latitude
@@ -498,8 +705,8 @@ class MyLocationService : LifecycleService() {
 
                     for (i in distanceKmList.indices){
                         val pointLoc = Location("").apply {
-                            latitude = distanceKmList[i].lat.toDouble()
-                            longitude = distanceKmList[i].long.toDouble()
+                            latitude = distanceKmList[i].lat
+                            longitude = distanceKmList[i].lon
                         }
                         val dist = mLoc.distanceTo(pointLoc)
                         if (dist < 2000){
@@ -510,40 +717,19 @@ class MyLocationService : LifecycleService() {
                         }
                     }
 
-                    if (minDistance < 2000){
+                    val matchedRoute = minDistance < 2000
+                    hasAdvanceRoutePosition = matchedRoute
+                    if (matchedRoute) {
                         distance = distanceKmList[distanceIndex].distKm
                         Log.d("MyLog", "distance: $distance")
                     }
+                    val useDetailedAdvance = matchedRoute && detailedAdvanceEnabled
 
-                    startNotification()
-                    val s = "км: $kmDistance пк: $pkDistance"
-                    SharedPref.setValueNotification(baseContext, s)
+                    // Codex: предыдущий запрос не должен влиять на следующую точку GPS.
+                    brakeAnnouncementRequested = false
+                    if (oddDirection) {
 
-                    val v = SharedPref.getValue(baseContext)
-
-                    if (v != 0) {
-
-                        serviceScope.launch {
-                            withContext(Dispatchers.IO) {
-                                calculationKmNechet()
-
-                                myDbManagerLimitations.openDb()
-                                dataListLimitationsNechet = myDbManagerLimitations.readDbDataLimitationsNechet()
-                                myDbManagerLimitations.closeDb()
-
-                                myDbManagerCustomField.openDb()
-                                dataListCustomFieldNechet = myDbManagerCustomField.readDbDataCustomFieldNechet()
-                                myDbManagerCustomField.closeDb()
-
-                                myDbManagerBrake.openDb()
-                                dataListBrakesNechet = myDbManagerBrake.readDbDataBrakeNechet()
-                                myDbManagerBrake.closeDb()
-
-                                myDbManagerPantograph.openDb()
-                                dataListPantographsNechet = myDbManagerPantograph.readDbDataPantographNechet()
-                                myDbManagerPantograph.closeDb()
-                            }
-                        }
+                        calculationKmNechet()
 
                         val myOgranichenie1 = myOgranichenie.toMutableSet()
                         val myPrev4001 = myPrev400.toMutableSet()
@@ -826,48 +1012,23 @@ class MyLocationService : LifecycleService() {
                         myBrake.clear()
                         brake500.clear()
 
-                        for (item in dataListBrakesNechet){
+                        // Codex: берём тип торможения из записи, соответствующей текущей точке оповещения.
+                        for (item in dataListBrakesNechet) {
+                            val km = item.startNechet
+                            val picket = item.picketStartNechet
+                            if (km !in 1..9999 || picket !in 1..10) continue
 
-                            titleStartBrakeNechet = item.startNechet
-                            piketStartBrakeNechet = item.picketStartNechet
-                            customFieldBrake500 = item.fieldNechetCustom
+                            val brakeStart = (km - 1) * 1000 + (picket - 1) * 100 + 99
+                            val announcementPosition = brakeStart + 500
+                            myBrake.add(brakeStart + 4000)
+                            brake500.add(announcementPosition)
 
-                            // Мгновенный расчёт начала торможения для нечётного пути (вместо 10 циклов x..x9)
-                            if (titleStartBrakeNechet in 1..9999 && piketStartBrakeNechet in 1..10) {
-                                faktNachKmBrakeNechet = (titleStartBrakeNechet - 1) * 1000 + (piketStartBrakeNechet - 1) * 100 + 99
-                                piketNachKmBrakeNechet = piketStartBrakeNechet
+                            if (brakeAnnouncementRequested && faktStartKmNechet == announcementPosition &&
+                                distance >= announcementPosition - 98 && distance <= announcementPosition
+                            ) {
+                                enqueueBrakeAnnouncement(item.fieldNechetCustom)
+                                brakeAnnouncementRequested = false
                             }
-
-                            myBrake.add(faktNachKmBrakeNechet + 4000)
-                            brake500.add(faktNachKmBrakeNechet + 500)
-
-                            if (distance <= faktNachKmBrakeNechet + 500 && distance >= faktNachKmBrakeNechet + 402) {
-                                brakeFieldData.clear()
-
-                                brakeFieldData.add(customFieldBrake500)
-
-                            }
-
-                            if (brakeBoolean && brakeFieldData.isNotEmpty()) {
-                                val actualText = brakeFieldData[0]
-
-                                when (actualText) {
-                                    "Проба тормозов" -> {
-                                        Log.d("MyLog158", "Озвучиваем: Проба тормозов")
-                                        trackSoundsMap[9]?.let { soundQueue.trySend(it) }
-                                        brakeFieldData.clear()
-                                        brakeBoolean = false
-                                    }
-                                    "Оживление тормозов" -> {
-                                        Log.d("MyLog158", "Озвучиваем: Оживление тормозов")
-                                        trackSoundsMap[10]?.let { soundQueue.trySend(it) }
-                                        brakeFieldData.clear()
-                                        brakeBoolean = false
-                                    }
-                                }
-                            }
-
-                            // Конец расчёта начала Торможения по киллометро
                         }
 
                         myPantograph.clear()
@@ -907,10 +1068,10 @@ class MyLocationService : LifecycleService() {
                             SharedPref.setValueDeleteId(baseContext, -1)
                         }
 
-                        // 2. ЕСЛИ БАЗА ДАННЫХ ПУСТА — ПРИНУДИТЕЛЬНО ОЧИЩАЕМ ПОТОК
-                        if (dataListLimitationsNechet.isEmpty()) {
-                            _originalListFlow.value = emptyList()
-                        }
+                        // Codex: убираем из списка также ограничения, удалённые группой ДУ-61.
+                        val savedLimitationIds = dataListLimitationsNechet.mapTo(hashSetOf()) { it.idNechet }
+                        activeLimitations = activeLimitations.filter { it.idService in savedLimitationIds }
+                        deletedIds.retainAll(savedLimitationIds)
 
                         uslNechet = SharedPref.getValueUsl(baseContext).toFloat()
                         sumCalculateUslNechet = (uslNechet * 14) + 50
@@ -925,17 +1086,26 @@ class MyLocationService : LifecycleService() {
 
                             // 1. Мгновенный расчёт начала ограничения для нечётного пути (вместо 10 циклов x..x9)
                             if (titleStartNechet in 1..9999 && piketStartNechet in 1..10) {
-                                faktNachKmNechet = (titleStartNechet - 1) * 1000 + (piketStartNechet - 1) * 100 + 99
+                                faktNachKmNechet = limitationPicketEdge(titleStartNechet, piketStartNechet, upperEdge = true)
                                 piketNachKmNechet = piketStartNechet
                             }
 
                             // 2. Мгновенный расчёт конца ограничения для нечётного пути (вместо 10 циклов z..z9)
                             if (titleFinishNechet in 1..9999 && piketFinishNechet in 1..10) {
-                                faktEndKmNechet = (titleFinishNechet - 1) * 1000 + (piketFinishNechet - 1) * 100 + 1
+                                faktEndKmNechet = limitationPicketEdge(titleFinishNechet, piketFinishNechet, upperEdge = false)
                                 piketEndKmNechet = piketFinishNechet
                             }
 
                             myLimitation.add(faktNachKmNechet + 2000)
+                            if (useDetailedAdvance && speedNechet in allowedSpeeds && idNechet !in deletedIds) {
+                                queueAdvanceWarning(
+                                    idNechet,
+                                    AdvanceLimitation(
+                                        speedNechet, titleStartNechet, piketStartNechet, titleFinishNechet,
+                                        piketFinishNechet, oddDirection = true
+                                    )
+                                )
+                            }
 
                             // Конец расчёта конца ограничения по киллометро
 
@@ -1384,7 +1554,9 @@ class MyLocationService : LifecycleService() {
 
                             // Начало оповещения ограничения скорости за 2 км/ч
 
-                            if (distance <= faktNachKmNechet + 2100 && distance >= faktNachKmNechet + 2002){
+                            if (distance <= faktNachKmNechet + 2100 && distance >= faktNachKmNechet + 2002 &&
+                                speedNechet in allowedSpeeds
+                            ) {
 
                                 val arrayListSpeed = mutableListOf<Int>()
 
@@ -1458,27 +1630,7 @@ class MyLocationService : LifecycleService() {
 
                     } else {
 
-                        serviceScope.launch {
-                            withContext(Dispatchers.IO) {
-                                calculationKm()
-
-                                myDbManagerLimitations.openDb()
-                                dataListLimitationsChet = myDbManagerLimitations.readDbDataLimitationsChet()
-                                myDbManagerLimitations.closeDb()
-
-                                myDbManagerCustomField.openDb()
-                                dataListCustomFieldChet = myDbManagerCustomField.readDbDataCustomFieldChet()
-                                myDbManagerCustomField.closeDb()
-
-                                myDbManagerBrake.openDb()
-                                dataListBrakesChet = myDbManagerBrake.readDbDataBrakeChet()
-                                myDbManagerBrake.closeDb()
-
-                                myDbManagerPantograph.openDb()
-                                dataListPantographsChet = myDbManagerPantograph.readDbDataPantographChet()
-                                myDbManagerPantograph.closeDb()
-                            }
-                        }
+                        calculationKm()
 
                         val myOgranichenie1 = myOgranichenie.toMutableSet().sorted()
                         val myPrev4001 = myPrev400.toMutableSet().sorted()
@@ -1762,48 +1914,23 @@ class MyLocationService : LifecycleService() {
                         myBrake.clear()
                         brake500.clear()
 
-                        for (item in dataListBrakesChet){
+                        // Codex: берём тип торможения из записи, соответствующей текущей точке оповещения.
+                        for (item in dataListBrakesChet) {
+                            val km = item.startChet
+                            val picket = item.picketStartChet
+                            if (km !in 1..10000 || picket !in 1..10) continue
 
-                            titleStartBrakeChet = item.startChet
-                            piketStartBrakeChet = item.picketStartChet
-                            customFieldBrake500 = item.fieldChetCustom
+                            val brakeStart = (km - 1) * 1000 + (picket - 1) * 100 + 1
+                            val announcementPosition = brakeStart - 500
+                            myBrake.add(brakeStart - 4000)
+                            brake500.add(announcementPosition)
 
-                            // Мгновенный расчёт начала торможения (вместо 10 циклов z..z9)
-                            if (titleStartBrakeChet in 1..10000 && piketStartBrakeChet in 1..10) {
-                                faktNachKmBrakeChet = (titleStartBrakeChet - 1) * 1000 + (piketStartBrakeChet - 1) * 100 + 1
-                                piketNachKmBrakeChet = piketStartBrakeChet
+                            if (brakeAnnouncementRequested && faktStartKmChet == announcementPosition &&
+                                distance >= announcementPosition && distance <= announcementPosition + 98
+                            ) {
+                                enqueueBrakeAnnouncement(item.fieldChetCustom)
+                                brakeAnnouncementRequested = false
                             }
-
-                            myBrake.add(faktNachKmBrakeChet - 4000)
-                            brake500.add(faktNachKmBrakeChet - 500)
-
-                            if (distance >= faktNachKmBrakeChet - 500 && distance <= faktNachKmBrakeChet - 402) {
-                                brakeFieldData.clear()
-
-                                brakeFieldData.add(customFieldBrake500)
-
-                            }
-
-                            if (brakeBoolean && brakeFieldData.isNotEmpty()) {
-                                val actualText = brakeFieldData[0]
-
-                                when (actualText) {
-                                    "Проба тормозов" -> {
-                                        Log.d("MyLog158", "Озвучиваем: Проба тормозов")
-                                        trackSoundsMap[9]?.let { soundQueue.trySend(it) }
-                                        brakeFieldData.clear()
-                                        brakeBoolean = false
-                                    }
-                                    "Оживление тормозов" -> {
-                                        Log.d("MyLog158", "Озвучиваем: Оживление тормозов")
-                                        trackSoundsMap[10]?.let { soundQueue.trySend(it) }
-                                        brakeFieldData.clear()
-                                        brakeBoolean = false
-                                    }
-                                }
-                            }
-
-                            // Конец расчёта начала Торможения по киллометро
                         }
 
                         myPantograph.clear()
@@ -1845,10 +1972,10 @@ class MyLocationService : LifecycleService() {
                             SharedPref.setValueDeleteId(baseContext, -1)
                         }
 
-                        // 2. ЕСЛИ БАЗА ДАННЫХ ПУСТА — ПРИНУДИТЕЛЬНО ОЧИЩАЕМ ПОТОК
-                        if (dataListLimitationsChet.isEmpty()) {
-                            _originalListFlow.value = emptyList()
-                        }
+                        // Codex: убираем из списка также ограничения, удалённые группой ДУ-61.
+                        val savedLimitationIds = dataListLimitationsChet.mapTo(hashSetOf()) { it.idChet }
+                        activeLimitations = activeLimitations.filter { it.idService in savedLimitationIds }
+                        deletedIds.retainAll(savedLimitationIds)
 
                         uslChet = SharedPref.getValueUsl(baseContext).toFloat()
                         sumCalculateUslChet = (uslChet * 14) + 50
@@ -1865,17 +1992,26 @@ class MyLocationService : LifecycleService() {
 
                             // 1. Мгновенный расчёт начала ограничения (вместо 10 циклов z..z9)
                             if (titleStartChet in 1..10000 && piketStartChet in 1..10) {
-                                faktNachKmChet = (titleStartChet - 1) * 1000 + (piketStartChet - 1) * 100 + 1
+                                faktNachKmChet = limitationPicketEdge(titleStartChet, piketStartChet, upperEdge = false)
                                 piketNachKmChet = piketStartChet
                             }
 
                             // 2. Мгновенный расчёт конца ограничения (вместо 10 циклов x..x9)
                             if (titleFinishChet in 1..10000 && piketFinishChet in 1..10) {
-                                faktEndKmChet = (titleFinishChet - 1) * 1000 + (piketFinishChet - 1) * 100 + 99
+                                faktEndKmChet = limitationPicketEdge(titleFinishChet, piketFinishChet, upperEdge = true)
                                 piketEndKmChet = piketFinishChet
                             }
 
                             myLimitation.add(faktNachKmChet - 2000)
+                            if (useDetailedAdvance && speedChet in allowedSpeeds && idChet !in deletedIds) {
+                                queueAdvanceWarning(
+                                    idChet,
+                                    AdvanceLimitation(
+                                        speedChet, titleStartChet, piketStartChet, titleFinishChet,
+                                        piketFinishChet, oddDirection = false
+                                    )
+                                )
+                            }
 
                             // Конец расчёта конца ограничения по киллометро
 
@@ -2328,7 +2464,9 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance >= faktNachKmChet - 2100 && distance <= faktNachKmChet - 2002) {
+                            if (distance >= faktNachKmChet - 2100 && distance <= faktNachKmChet - 2002 &&
+                                speedChet in allowedSpeeds
+                            ) {
 
                                 val arrayListSpeed = mutableListOf<Int>()
 
@@ -2406,23 +2544,103 @@ class MyLocationService : LifecycleService() {
 
                     }
 
+                    // Codex: Публикуем километр и пикет, рассчитанные для текущей точки.
+                    SharedPref.setValueNotification(baseContext, "км: $kmDistance пк: $pkDistance")
+                    publishNavigationNotification()
                 }
 
+                // Codex: для прогресса используем тот же отступ по длине состава, что и при снятии предупреждения.
+                val trainClearanceMeters = if (oddDirection) sumCalculateUslNechet else sumCalculateUslChet
+                // Codex: сортируем предупреждения по началу участка в порядке движения.
+                val byStart = compareBy<ListOgrFakt1>({ it.nachalo }, { it.piketNachalo })
+                val displayOrder = if (oddDirection) byStart.reversed() else byStart
+                val activeLimitationsSnapshot = activeLimitations
+                    .associateBy { it.idService }.values
+                    .sortedWith(displayOrder)
+                    // Codex: прогресс рассчитываем отдельно для каждого ограничения по позиции на маршруте.
+                    .map { limit ->
+                        limit.copy(
+                            progressPercent = limitationProgressPercent(
+                                distance, limit.nachalo, limit.piketNachalo, limit.finish, limit.piketFinish,
+                                oddDirection, trainClearanceMeters
+                            )
+                        )
+                    }
                 val locModel = LocationModel(
                     currentLocation.speed,
                     distance,
                     kmDistance,
                     pkDistance,
                     geoPointsTrack,
-                    listOgrFakt.toMutableList(),
+                    activeLimitationsSnapshot.toMutableList(),
                     tvKmPkList
                 )
-                Log.d("MyLog156", "Сервис отправляет размер списка: ${listOgrFakt.size}")
+                Log.d("MyLog156", "Сервис отправляет размер списка: ${activeLimitationsSnapshot.size}")
                 sendLocData(locModel)
                 Log.d("MyLog", "distance: $distance")
             }
-            lastLocation = currentLocation
+            receivedFirstFix = true
         }
+    }
+
+    // Codex: Закрываем базу после чтения, в том числе при ошибке или отмене.
+    private suspend fun <T> readRouteTable(
+        open: () -> Unit,
+        close: () -> Unit,
+        read: suspend () -> T
+    ): T = withContext(Dispatchers.IO) {
+        open()
+        try {
+            read()
+        } finally {
+            close()
+        }
+    }
+
+    private suspend fun readNechetRouteTables() {
+        dataListLimitationsNechet = readRouteTable(
+            myDbManagerLimitations::openDb,
+            myDbManagerLimitations::closeDb,
+            myDbManagerLimitations::readDbDataLimitationsNechet
+        )
+        dataListCustomFieldNechet = readRouteTable(
+            myDbManagerCustomField::openDb,
+            myDbManagerCustomField::closeDb,
+            myDbManagerCustomField::readDbDataCustomFieldNechet
+        )
+        dataListBrakesNechet = readRouteTable(
+            myDbManagerBrake::openDb,
+            myDbManagerBrake::closeDb,
+            myDbManagerBrake::readDbDataBrakeNechet
+        )
+        dataListPantographsNechet = readRouteTable(
+            myDbManagerPantograph::openDb,
+            myDbManagerPantograph::closeDb,
+            myDbManagerPantograph::readDbDataPantographNechet
+        )
+    }
+
+    private suspend fun readChetRouteTables() {
+        dataListLimitationsChet = readRouteTable(
+            myDbManagerLimitations::openDb,
+            myDbManagerLimitations::closeDb,
+            myDbManagerLimitations::readDbDataLimitationsChet
+        )
+        dataListCustomFieldChet = readRouteTable(
+            myDbManagerCustomField::openDb,
+            myDbManagerCustomField::closeDb,
+            myDbManagerCustomField::readDbDataCustomFieldChet
+        )
+        dataListBrakesChet = readRouteTable(
+            myDbManagerBrake::openDb,
+            myDbManagerBrake::closeDb,
+            myDbManagerBrake::readDbDataBrakeChet
+        )
+        dataListPantographsChet = readRouteTable(
+            myDbManagerPantograph::openDb,
+            myDbManagerPantograph::closeDb,
+            myDbManagerPantograph::readDbDataPantographChet
+        )
     }
 
     private fun sendLocData(locModel: LocationModel){
@@ -2431,10 +2649,30 @@ class MyLocationService : LifecycleService() {
         LocalBroadcastManager.getInstance(applicationContext).sendBroadcast(i)
     }
 
+    // Codex: корректно завершаем навигацию, если Android запретил запуск после отзыва доступа.
+    private fun publishNavigationNotification(): Boolean = try {
+        startNotification()
+        true
+    } catch (e: SecurityException) {
+        Log.w(TAG, "Фоновая навигация запрещена", e)
+        navigationSession(this).edit(commit = true) { remove(SESSION_ROUTE) }
+        alarmAfterShutdown = true
+        stopSelf()
+        false
+    }
+
     @SuppressLint("ObsoleteSdkInt")
     private fun startNotification(){
-
-        val s = SharedPref.getValueNotification(baseContext)
+        // Codex: предупреждаем о недоступности GPS вместо показа старой позиции.
+        val s = when (gpsStatus) {
+            NavigationGpsStatus.WAITING -> getString(
+                if (recoveringSession) R.string.navigation_restored_waiting else R.string.navigation_gps_waiting
+            )
+            NavigationGpsStatus.AVAILABLE -> SharedPref.getValueNotification(baseContext)
+            NavigationGpsStatus.SIGNAL_LOST -> getString(R.string.navigation_gps_lost)
+            NavigationGpsStatus.DISABLED -> getString(R.string.navigation_gps_disabled)
+            NavigationGpsStatus.NO_PERMISSION -> getString(R.string.navigation_gps_no_permission)
+        }
 
         val v = SharedPref.getValue(baseContext)
 
@@ -2453,12 +2691,13 @@ class MyLocationService : LifecycleService() {
                 this,
                 59,
                 nIntent,
-                PendingIntent.FLAG_MUTABLE
+                PendingIntent.FLAG_IMMUTABLE
             )
             val notification = NotificationCompat.Builder(
                 this,
                 CHANNEL_ID_NECHET
             ).setSmallIcon(R.mipmap.ic_launcher)
+                .setOngoing(true)
                 .setContentTitle("Следуем с нечётным")
                 .setContentText(s)
                 .setSilent(true)
@@ -2483,12 +2722,13 @@ class MyLocationService : LifecycleService() {
                 this,
                 55,
                 nIntent,
-                PendingIntent.FLAG_MUTABLE
+                PendingIntent.FLAG_IMMUTABLE
             )
             val notification = NotificationCompat.Builder(
                 this,
                 CHANNEL_ID_CHET
             ).setSmallIcon(R.mipmap.ic_launcher)
+                .setOngoing(true)
                 .setContentTitle("Следуем с чётным")
                 .setContentText(s)
                 .setSilent(true)
@@ -2511,15 +2751,18 @@ class MyLocationService : LifecycleService() {
     }
 
     private fun startLocationUpdates(){
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
-
-            return
-
-        locProvider.requestLocationUpdates(
-            locRequest,
-            locCallback,
-            Looper.myLooper()
-        )
+        if (!hasPreciseLocation()) return
+        locationUpdatesRequested = true
+        try {
+            locProvider.requestLocationUpdates(locRequest, locCallback, Looper.getMainLooper())
+                .addOnFailureListener {
+                    locationUpdatesRequested = false
+                    Log.w(TAG, "Не удалось подписаться на обновления GPS", it)
+                }
+        } catch (e: SecurityException) {
+            locationUpdatesRequested = false
+            Log.w(TAG, "Разрешение на геолокацию отозвано", e)
+        }
     }
 
     private fun calculationKmNechet(){
@@ -43153,7 +43396,20 @@ class MyLocationService : LifecycleService() {
     }
 
     private fun soundSpinnerBrake500() {
-        brakeBoolean = true
+        brakeAnnouncementRequested = true
+    }
+
+    // Codex: ставим в очередь звук, указанный в записи для выбранной точки.
+    private fun enqueueBrakeAnnouncement(type: String) {
+        val soundKey = when (type) {
+            "Проба тормозов" -> 9
+            "Оживление тормозов" -> 10
+            else -> return
+        }
+        trackSoundsMap[soundKey]?.let { soundId ->
+            Log.d("MyLog158", "Озвучиваем: $type")
+            soundQueue.trySend(soundId)
+        }
     }
 
     private fun soundOgranichenie() {
@@ -43207,57 +43463,29 @@ class MyLocationService : LifecycleService() {
         }
     }
 
+    // Codex: при выключенной подробной озвучке сохраняем прежний момент и короткую запись.
     private fun soundVoice2000() {
-        if (dataListArray.isNotEmpty()) {
-            when (dataListArray[0].speed) {
-                15 -> {
-//                    playSound(voice15)
-                    val soundId = trackSoundsMap[24]!!
-                    soundQueue.trySend(soundId)
-                }
-                25 -> {
-//                    playSound(voice25)
-                    val soundId = trackSoundsMap[25]!!
-                    soundQueue.trySend(soundId)
-                }
-                40 -> {
-//                    playSound(voice40)
-                    val soundId = trackSoundsMap[26]!!
-                    soundQueue.trySend(soundId)
-                }
-                50 -> {
-//                    playSound(voice50)
-                    val soundId = trackSoundsMap[27]!!
-                    soundQueue.trySend(soundId)
-                }
-                55 -> {
-//                    playSound(voice55)
-                    val soundId = trackSoundsMap[28]!!
-                    soundQueue.trySend(soundId)
-                }
-                60 -> {
-//                    playSound(voice60)
-                    val soundId = trackSoundsMap[29]!!
-                    soundQueue.trySend(soundId)
-                }
-                65 -> {
-//                    playSound(voice65)
-                    val soundId = trackSoundsMap[30]!!
-                    soundQueue.trySend(soundId)
-                }
-                70 -> {
-//                    playSound(voice70)
-                    val soundId = trackSoundsMap[31]!!
-                    soundQueue.trySend(soundId)
-                }
-                75 -> {
-//                    playSound(voice75)
-                    val soundId = trackSoundsMap[32]!!
-                    soundQueue.trySend(soundId)
-                }
-            }
-        }
+        if (detailedAdvanceEnabled) return
+        val limit = dataListArray.firstOrNull() ?: return
+        advanceClipId(limit.speed)?.let { legacyAdvanceQueue.trySend(it) }
     }
+
+    private fun advanceClipId(speed: Int): Int? {
+        val slot = when (speed) {
+            15 -> 24
+            25 -> 25
+            40 -> 26
+            50 -> 27
+            55 -> 28
+            60 -> 29
+            65 -> 30
+            70 -> 31
+            75 -> 32
+            else -> return null
+        }
+        return trackSoundsMap[slot]
+    }
+
 
     private fun checkVehiclePosition() {
 
@@ -43283,56 +43511,51 @@ class MyLocationService : LifecycleService() {
         }
     }
 
+    // Codex: Обновляем ограничения непосредственно в состоянии обработчика GPS.
     private fun addItem(newItem: ListOgrFakt1) {
-//        _originalListFlow.value += newItem
-        _originalListFlow.update { currentList ->
-            val updatedList = currentList + newItem
-
-            updatedList.sortedBy { it.piketNachalo }
-//            val mergedMap = (currentList + newItems).associateBy { it.id }
-//            mergedMap.values.sortedBy { it.piketNachalo }
-        }
+        activeLimitations = (activeLimitations + newItem).sortedBy { it.piketNachalo }
     }
 
     private fun updateItem(updatedItem: ListOgrFakt1) {
-        _originalListFlow.value = _originalListFlow.value.map { currentItem ->
+        activeLimitations = activeLimitations.map { currentItem ->
             if (currentItem.idService == updatedItem.idService) updatedItem else currentItem
         }
     }
 
     private fun removeItemById(idRemove: Int) {
-
         if (idRemove == -1) {
             Log.e("MyLog156", "Попытка удаления: невалидный ID (-1). Операция отменена.")
             return
         }
 
-        _originalListFlow.update { currentList ->
-            // Шаг 2: Проверяем, есть ли вообще элемент с таким idChetService в списке
-            val itemExists = currentList.any { it.idService == idRemove }
-
-            if (!itemExists) {
-                Log.w("MyLog156", "Элемент с idChetService = $idRemove не найден в списке. Удаление пропущено.")
-                return@update currentList // Возвращаем список без изменений, ничего не ломая
-            }
-
-            // Шаг 3: Если проверка пройдена, безопасно удаляем элемент
-            Log.d("MyLog156", "Успешное удаление элемента с idChetService = $idRemove")
-            currentList.filterNot { it.idService == idRemove }
+        val updated = activeLimitations.filterNot { it.idService == idRemove }
+        if (updated.size == activeLimitations.size) {
+            Log.w("MyLog156", "Элемент с idService = $idRemove не найден в списке. Удаление пропущено.")
         }
-//        _originalListFlow.value = _originalListFlow.value.filter { it.idChetService != idChetRemove }
-//        SharedPref.setValueDeleteId(baseContext, -1)
+        activeLimitations = updated
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        // Codex: сигналим при неожиданном вызове onDestroy, когда Android ещё выполняет код процесса.
+        val interrupted = isRunning && navigationSession(this).contains(SESSION_ROUTE)
+        stopNavigationAlarm()
         isRunning = false
+        gpsWatchdogJob?.cancel()
+        navigationWakeLock?.takeIf { it.isHeld }?.release()
+        navigationWakeLock = null
+        super.onDestroy()
         locProvider.removeLocationUpdates(locCallback)
+        // Codex: Перед очисткой состояния сервиса останавливаем обработчик и удаляем точки из очереди.
+        locationUpdateJob?.cancel()
+        locationUpdates.cancel()
+        advanceVoice?.close()
+        advanceVoice = null
+        advanceQueue.cancel()
+        legacyAdvanceQueue.cancel()
         soundPoolTreck.release()
 
-        // 1. Очищаем потоки и активные списки ограничений
-        _originalListFlow.value = emptyList()
-        listOgrFakt.clear()
+        // Codex: При остановке сервиса очищаем список ограничений.
+        activeLimitations = emptyList()
 
         // 2. Очищаем чёрный список удалённых ID (чтобы ID из чётного пути не блокировали нечётный при следующем старте)
         deletedIds.clear()
@@ -43346,11 +43569,31 @@ class MyLocationService : LifecycleService() {
         dataListBrakesNechet = emptyList()
         dataListPantographsNechet = emptyList()
         dataListCustomFieldNechet = emptyList()
-        serviceScope.cancel()
+        if (interrupted || alarmAfterShutdown) playNavigationAlarm()
     }
 
     companion object{
+        private const val TAG = "MyLocationService"
+        private const val DETAILED_ADVANCE_KEY = "detailed_advance_warning"
+        private const val SESSION_ROUTE = "active_route_id"
+        private const val NO_SESSION = -1
+        private const val NO_ROUTE = 0
+        private const val ALARM_DURATION_MILLIS = 1500
+        private const val WAKE_LOCK_TIMEOUT_MILLIS = 120_000L
+        private const val WAKE_LOCK_RENEWAL_NANOS = 60_000_000_000L
+        private const val LOCATION_RETRY_NANOS = 10_000_000_000L
 
+        private fun navigationSession(context: Context): SharedPreferences =
+            context.getSharedPreferences("navigation_session", Context.MODE_PRIVATE)
+
+        // Codex: явный Стоп закрывает сессию до остановки сервиса Android.
+        internal fun stopNavigation(context: Context) {
+            navigationSession(context).edit(commit = true) { remove(SESSION_ROUTE) }
+            context.stopService(Intent(context, MyLocationService::class.java))
+        }
+
+        // Codex: Ключ параметра с идентификатором выбранного маршрута в Room.
+        const val EXTRA_ROUTE_ID = "com.mikhail_ryumkin_r.my_gps_assistant.extra.ROUTE_ID"
         const val LOC_MODEL_INTENT = "loc_model_intent"
         const val CHANNEL_ID_CHET = "channel_1_chet"
         const val CHANNEL_ID_NECHET = "channel_1_nechet"

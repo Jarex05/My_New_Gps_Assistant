@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.getValue
+import java.util.Locale
 
 class UpdateBrakeFragmentChet : Fragment() {
 
@@ -44,8 +45,9 @@ class UpdateBrakeFragmentChet : Fragment() {
 
         binding = FragmentUpdateBrakeChetBinding.inflate(inflater, container, false)
 
-        binding.edUpdateStartBrakeChet.setText(args.itemBrakeChet.startChet.toString())
-        binding.edUpdatePkStartBrakeChet.setText(args.itemBrakeChet.picketStartChet.toString())
+        // Codex: используем цифровой формат маршрутных отметок.
+        binding.edUpdateStartBrakeChet.setText(String.format(Locale.ROOT, "%d", args.itemBrakeChet.startChet))
+        binding.edUpdatePkStartBrakeChet.setText(String.format(Locale.ROOT, "%d", args.itemBrakeChet.picketStartChet))
         binding.editBrakeChetUpdate.setText(args.itemBrakeChet.fieldChetCustom)
 
         switchCheck = binding.editBrakeChetUpdate.text.toString()

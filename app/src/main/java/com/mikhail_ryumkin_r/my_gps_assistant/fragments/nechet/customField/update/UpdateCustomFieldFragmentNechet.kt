@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.getValue
 import kotlin.text.ifEmpty
+import java.util.Locale
 
 class UpdateCustomFieldFragmentNechet : Fragment() {
     private lateinit var binding: FragmentUpdateCustomFieldNechetBinding
@@ -43,8 +44,9 @@ class UpdateCustomFieldFragmentNechet : Fragment() {
 
         binding = FragmentUpdateCustomFieldNechetBinding.inflate(inflater, container, false)
 
-        binding.edUpdateStartCustomFieldNechet.setText(args.itemCustomFieldNechet.startNechetCustom.toString())
-        binding.edUpdatePkStartCustomFieldNechet.setText(args.itemCustomFieldNechet.picketStartNechetCustom.toString())
+        // Codex: используем цифровой формат маршрутных отметок.
+        binding.edUpdateStartCustomFieldNechet.setText(String.format(Locale.ROOT, "%d", args.itemCustomFieldNechet.startNechetCustom))
+        binding.edUpdatePkStartCustomFieldNechet.setText(String.format(Locale.ROOT, "%d", args.itemCustomFieldNechet.picketStartNechetCustom))
         binding.editUpdateCustomFieldNechet.setText(args.itemCustomFieldNechet.fieldNechetCustom)
 
         binding.fbUpdateCancelCustomFieldNechet.setOnClickListener {

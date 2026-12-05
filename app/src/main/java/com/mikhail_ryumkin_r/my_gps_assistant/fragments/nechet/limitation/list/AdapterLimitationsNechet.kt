@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.isVisible
 import androidx.navigation.findNavController
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.AsyncListDiffer
@@ -16,6 +17,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemLimitationsNechetB
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
+import java.util.Locale
 
 class AdapterLimitationsNechet(listMain: ArrayList<ListItemLimitationsNechet>, private var listLimitationsFragmentNechet: ListLimitationsFragmentNechet) : RecyclerView.Adapter<AdapterLimitationsNechet.MyViewHolder>() {
     private var listArray = listMain
@@ -44,14 +46,17 @@ class AdapterLimitationsNechet(listMain: ArrayList<ListItemLimitationsNechet>, p
 
         @SuppressLint("UseKtx")
         fun setData(item: ListItemLimitationsNechet) = with(binding){
-            kmStartItemLimitationsNechet.text = item.startNechet.toString()
-            pkStartItemLimitationsNechet.text = item.picketStartNechet.toString()
-            kmFinishItemLimitationsNechet.text = item.finishNechet.toString()
-            pkFinishItemLimitationsNechet.text = item.picketFinishNechet.toString()
-            speedItemLimitationsNechet.text = item.speedNechet.toString()
-            limitationCheckNechetItem.text = item.switchNechetAdd.toString()
+            // Codex: используем цифровой формат маршрутных отметок.
+            kmStartItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.startNechet)
+            pkStartItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.picketStartNechet)
+            kmFinishItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.finishNechet)
+            pkFinishItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.picketFinishNechet)
+            speedItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.speedNechet)
+            // Codex: показываем метку импорта, а цвет по-прежнему берём из флага временного предупреждения.
+            limitationCheckNechetItem.text = item.importSource
+            limitationCheckNechetItem.isVisible = item.importSource != null
 
-            if (limitationCheckNechetItem.text == "1") {
+            if (item.switchNechetAdd == 1) {
                 idItemLayoutLimitationsNechet.setCardBackgroundColor(Color.parseColor(
                     PreferenceManager.getDefaultSharedPreferences(itemView.context)
                         .getString("color_limitation_time_key", "#FF009EDA")))

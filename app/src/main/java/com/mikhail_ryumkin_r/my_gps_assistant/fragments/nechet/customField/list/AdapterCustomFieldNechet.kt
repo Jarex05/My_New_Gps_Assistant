@@ -10,6 +10,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemCustomFieldNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.ListItemCustomFieldNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
+import java.util.Locale
 
 @Suppress("DEPRECATION")
 class AdapterCustomFieldNechet(listMain: ArrayList<ListItemCustomFieldNechet>, listCustomFieldFragmentNechet: ListCustomFieldFragmentNechet) : RecyclerView.Adapter<AdapterCustomFieldNechet.MyViewHolder>() {
@@ -21,8 +22,9 @@ class AdapterCustomFieldNechet(listMain: ArrayList<ListItemCustomFieldNechet>, l
 
         @SuppressLint("UseKtx")
         fun setData(item: ListItemCustomFieldNechet) = with(binding){
-            kmStartItemCustomFieldNechet.text = item.startNechetCustom.toString()
-            pkStartItemCustomFieldNechet.text = item.picketStartNechetCustom.toString()
+            // Codex: используем цифровой формат маршрутных отметок.
+            kmStartItemCustomFieldNechet.text = String.format(Locale.ROOT, "%d", item.startNechetCustom)
+            pkStartItemCustomFieldNechet.text = String.format(Locale.ROOT, "%d", item.picketStartNechetCustom)
             tvCustomFieldNechet.text = item.fieldNechetCustom
 
             idItemLayoutCustomFieldNechet.setOnClickListener {

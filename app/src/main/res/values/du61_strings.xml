@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Codex: подписи настройки, предпросмотра и группового удаления ДУ-61. -->
+<resources>
+    <string name="du61_settings">Импорт предупреждений ДУ-61</string>
+    <string name="du61_select_pdf">Выбрать PDF</string>
+    <string name="du61_no_file">PDF ещё не выбран</string>
+    <string name="du61_file_selected">Файл: %1$s</string>
+    <string name="du61_pdf_loaded">PDF прочитан</string>
+    <string name="du61_rows_loaded">Прочитано строк: %1$d</string>
+    <string name="du61_even">Чётное направление, путь 2</string>
+    <string name="du61_odd">Нечётное направление, путь 1</string>
+    <!-- Codex: предупреждаем, если порядок километров в PDF расходится с выбранным направлением. -->
+    <string name="du61_direction_mismatch_title">Направление в PDF отличается</string>
+    <string name="du61_direction_mismatch_even">Выбрано нечётное направление. В начале PDF километры идут по возрастанию — это соответствует чётному направлению.</string>
+    <string name="du61_direction_mismatch_odd">Выбрано чётное направление. В начале PDF километры идут по убыванию — это соответствует нечётному направлению.</string>
+    <string name="du61_keep_direction">Оставить выбор</string>
+    <string name="du61_switch_direction">Переключить</string>
+    <!-- Codex: действия при ручной смене направления с уже загруженным PDF. -->
+    <string name="du61_restore_pdf_direction">Вернуть направление</string>
+    <string name="du61_pick_another_pdf">Выбрать другой PDF</string>
+    <string name="du61_km_from">С км</string>
+    <string name="du61_km_to">По км</string>
+    <string name="du61_speed_from">От, км/ч</string>
+    <string name="du61_speed_to">До, км/ч</string>
+    <string name="du61_filter_help">Для чётного направления вводите километры от меньшего к большему, для нечётного — от большего к меньшему. Можно указать один километр в обоих полях. Границы включаются. Пустое поле скорости означает отсутствие границы.</string>
+    <string name="du61_invalid_km">Введите километры от 1 до 9999. В чётном направлении конечный километр должен быть не меньше начального.</string>
+    <!-- Codex: сообщение об ошибке для ввода по нечётному направлению. -->
+    <string name="du61_invalid_km_odd">Введите километры от 1 до 9999. В нечётном направлении конечный километр должен быть не больше начального.</string>
+    <string name="du61_invalid_speed">Введите скорости от 1 до 999 в порядке возрастания.</string>
+    <string name="du61_preview">Просмотреть выборку</string>
+    <string name="du61_add">Добавить выборку</string>
+    <string name="du61_preview_row">%1$d км ПК %2$d — %3$d км ПК %4$d · %5$d км/ч\nСтр. %6$d · %7$s</string>
+    <string name="du61_matches">Найдено: %1$d. Скорость без поддержки озвучивания: %2$d.</string>
+    <string name="du61_no_matches">Подходящих записей нет. Скорость без поддержки озвучивания: %1$d.</string>
+    <!-- Codex: поясняем источник скорости и отмечаем отсутствие голосовой подсказки. -->
+    <string name="du61_speed_from_signal_column">Скорость из графы про красный сигнал</string>
+    <string name="du61_signal_speed_without_audio">Скорость из графы про красный сигнал. Для этой скорости нет озвучивания.</string>
+    <string name="du61_inserted">Добавлено: %1$d. Уже есть в базе: %2$d.</string>
+    <string name="du61_delete">Удалить все ДУ-61</string>
+    <!-- Codex: в подтверждении показываем направление удаляемых предупреждений. -->
+    <string name="du61_delete_prompt_even">Удалить все предупреждения ДУ-61 чётного направления? Ручные записи сохранятся.</string>
+    <string name="du61_delete_prompt_odd">Удалить все предупреждения ДУ-61 нечётного направления? Ручные записи сохранятся.</string>
+    <string name="du61_confirm_delete">Удалить ДУ-61</string>
+    <string name="du61_deleted">Удалено записей ДУ-61: %1$d</string>
+    <string name="du61_read_failed">Не удалось прочитать все строки ДУ-61. Выберите PDF с текстовой таблицей и итоговым числом строк.</string>
+    <string name="du61_write_failed">Не удалось изменить список предупреждений.</string>
+</resources>

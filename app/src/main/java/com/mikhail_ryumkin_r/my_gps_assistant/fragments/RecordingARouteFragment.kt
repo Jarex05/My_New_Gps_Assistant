@@ -2,6 +2,7 @@ package com.mikhail_ryumkin_r.my_gps_assistant.fragments
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -28,6 +29,7 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.mikhail_ryumkin_r.my_gps_assistant.MainApp
 import com.mikhail_ryumkin_r.my_gps_assistant.R
@@ -68,9 +70,10 @@ class RecordingARouteFragment : Fragment() {
     private var saveMinus50 = 0.0f
 
     private var isServiceRunningRecording = false
+    private var saveTrackDialog: AlertDialog? = null
     private lateinit var pLauncherRecording: ActivityResultLauncher<Array<String>>
     private var locationModelRecording: LocationModelRecording? = null
-    private var firstStartRecording = true
+    private var displayedRecordingPoints = 0
     private lateinit var mLocOverlay: MyLocationNewOverlay
 
     @SuppressLint("UseSwitchCompatOrMaterialCode")
@@ -101,6 +104,7 @@ class RecordingARouteFragment : Fragment() {
     private fun initOsmRecording() = with(binding){
 
         pl = Polyline()
+        displayedRecordingPoints = 0
         pl?.outlinePaint?.color = Color.BLUE
         mapRecording.controller.setZoom(20.0)
         val mLocProvider = GpsMyLocationProvider(activity)
@@ -320,7 +324,6 @@ class RecordingARouteFragment : Fragment() {
         return sbL.toString()
     }
 
-    @SuppressLint("ImplicitSamInstance")
     private fun startStopServiceRecording() {
         if (!isServiceRunningRecording && !MyLocationServiceRecording.isRunningRecording){
             startLocServiceRecording()
@@ -333,18 +336,17 @@ class RecordingARouteFragment : Fragment() {
             binding.saveMinus.isVisible = binding.saveMinus.isGone
             binding.tvSpeedRecording.isVisible = binding.tvSpeedRecording.isGone
             binding.tvKmPkRecording.isVisible = binding.tvKmPkRecording.isGone
+            // Codex: передаём в Room тот же снимок трека при каждой попытке сохранения.
             val track = getTrackItem()
-            DialogManager.chowSaveDialog(requireContext(),
-                track,
-                object : DialogManager.ListenerTrack{
-                    override fun onClickTrack() {
-                        showToast("Маршрут сохранён!")
-                        CoroutineScope(Dispatchers.IO).launch {
-                            modelRecording.insertTrack(track)
-                        }
-                    }
-
-                })
+            saveTrackDialog = DialogManager.showSaveDialog(
+                context = requireContext(),
+                scope = viewLifecycleOwner.lifecycleScope,
+                distance = track.distance,
+                // Codex: очищаем ссылку после закрытия диалога и подтверждения отмены.
+                onDismiss = { saveTrackDialog = null }
+            ) { title ->
+                modelRecording.insertTrack(track.copy(title = title))
+            }
 
             activity?.stopService(Intent(activity, MyLocationServiceRecording::class.java))
             binding.fStartStopRecording.setImageResource(R.drawable.is_play_recording)
@@ -382,6 +384,11 @@ class RecordingARouteFragment : Fragment() {
 
     @SuppressLint("ObsoleteSdkInt")
     private fun startLocServiceRecording() {
+        // Codex: новый сеанс начинает новую линию и новый снимок записи.
+        pl?.setPoints(emptyList())
+        displayedRecordingPoints = 0
+        sbL = StringBuilder()
+        locationModelRecording = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O){
             activity?.startForegroundService(Intent(activity, MyLocationServiceRecording::class.java))
         }else{
@@ -401,7 +408,6 @@ class RecordingARouteFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         checkLocPermissionRecording()
-        firstStartRecording = true
     }
 
     override fun onPause() {
@@ -451,23 +457,26 @@ class RecordingARouteFragment : Fragment() {
             .registerReceiver(receiverRecording, locFilter)
     }
 
-    private fun addPointRecording(list: List<GeoPoint>){
-        if (list.isNotEmpty()) pl?.addPoint(list[list.size - 1])
+    // Codex: обновление показаний без новой GPS-точки не дублирует вершину линии.
+    private fun updatePolylineRecording(list: List<GeoPoint>) {
+        val polyline = pl ?: return
+        if (list.size == displayedRecordingPoints) return
+        if (list.size < displayedRecordingPoints) {
+            polyline.setPoints(emptyList())
+            displayedRecordingPoints = 0
+        }
+        for (index in displayedRecordingPoints until list.size) {
+            polyline.addPoint(list[index])
+        }
+        displayedRecordingPoints = list.size
+        binding.mapRecording.invalidate()
     }
 
-    private fun fillPolylineRecording(list: List<GeoPoint>){
-        list.forEach {
-            pl?.addPoint(it)
-        }
-    }
-
-    private fun updatePolylineRecording(list: List<GeoPoint>){
-        if (list.size > 1 && firstStartRecording){
-            fillPolylineRecording(list)
-            firstStartRecording = false
-        } else {
-            addPointRecording(list)
-        }
+    // Codex: закрываем диалог при уничтожении экрана записи.
+    override fun onDestroyView() {
+        saveTrackDialog?.dismiss()
+        saveTrackDialog = null
+        super.onDestroyView()
     }
 
     override fun onDetach() {

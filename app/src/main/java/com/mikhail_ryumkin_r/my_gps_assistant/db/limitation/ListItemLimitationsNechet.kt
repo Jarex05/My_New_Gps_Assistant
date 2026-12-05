@@ -11,6 +11,8 @@ class ListItemLimitationsNechet(): Parcelable {
     var picketFinishNechet: Int = 0
     var speedNechet: Int = 0
     var switchNechetAdd: Int = 0
+    // Codex: признак источника используется для подписи в списке.
+    var importSource: String? = null
 
     constructor(parcel: Parcel) : this() {
         startNechet = parcel.readInt()
@@ -19,6 +21,7 @@ class ListItemLimitationsNechet(): Parcelable {
         picketFinishNechet = parcel.readInt()
         speedNechet = parcel.readInt()
         switchNechetAdd = parcel.readInt()
+        importSource = parcel.readString()
     }
 
     override fun describeContents(): Int {
@@ -32,6 +35,7 @@ class ListItemLimitationsNechet(): Parcelable {
         dest.writeInt(picketFinishNechet)
         dest.writeInt(speedNechet)
         dest.writeInt(switchNechetAdd)
+        dest.writeString(importSource)
     }
 
     companion object CREATOR : Parcelable.Creator<ListItemLimitationsNechet> {

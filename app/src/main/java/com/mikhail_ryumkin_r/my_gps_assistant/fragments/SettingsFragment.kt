@@ -7,6 +7,7 @@ import android.view.View
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.openFragment
 
 @Suppress("DEPRECATION")
 class SettingsFragment : PreferenceFragmentCompat() {
@@ -19,6 +20,11 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.main_preference, rootKey)
+        // Codex: открываем отдельный экран настроек импорта ДУ-61.
+        findPreference<Preference>("du61_import")?.setOnPreferenceClickListener {
+            openFragment(Du61ImportFragment())
+            true
+        }
         init()
     }
 

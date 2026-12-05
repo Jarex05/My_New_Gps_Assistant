@@ -18,7 +18,6 @@ import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentAddCustomField
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.brake.add.AddBrakeFragmentChet.ListKmAndPk
-import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MyLocationService.ListLatLongKm
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import kotlinx.coroutines.CoroutineScope

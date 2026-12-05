@@ -16,6 +16,7 @@ import android.location.Location
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -54,7 +55,6 @@ class MyLocationServiceRecording : Service() {
     private var isRedaktorMinusNechet = true
     private var isRedaktorPlusNechet = true
     private lateinit var geoPointsList: ArrayList<GeoPoint>
-    private var isDebag = true
 
     var kmDistance: Int = 0
     var pkDistance: Int = 0
@@ -62,7 +62,8 @@ class MyLocationServiceRecording : Service() {
     private var faktStartKm: Int = 0
     private var faktFinishKm: Int = 0
 
-    private var lastLocationRecording: Location? = null
+    // Codex: используем только метраж и точки, принятые фильтром записи.
+    private val gpsFilter = RecordingGpsFilter<Location> { previous, current -> previous.distanceTo(current) }
     private lateinit var locProviderRecording: FusedLocationProviderClient
     private lateinit var locRequestRecording: LocationRequest
     private lateinit var myDbManagerRedacktor: MyDbManagerRedacktor
@@ -136,16 +137,36 @@ class MyLocationServiceRecording : Service() {
     private val locCallbackRecording = object : LocationCallback() {
         override fun onLocationResult(lResult: LocationResult) {
             super.onLocationResult(lResult)
-            val currentLocationRecording = lResult.lastLocation
-            if (lastLocationRecording != null && currentLocationRecording != null) {
-                if (currentLocationRecording.speed > 0.4 || isDebag){
+            val currentLocationRecording = lResult.lastLocation ?: return
+            // Codex: кэшированная точка не должна становиться началом нового отрезка.
+            val fixAgeNanos = SystemClock.elapsedRealtimeNanos() - currentLocationRecording.elapsedRealtimeNanos
+            if (fixAgeNanos !in 0L..10_000_000_000L) return
+            if (currentLocationRecording.latitude !in -90.0..90.0 ||
+                currentLocationRecording.longitude !in -180.0..180.0
+            ) return
+
+            // Codex: проверяем точность, время и скорость до изменения метража.
+            val speedAccuracy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                currentLocationRecording.hasSpeedAccuracy()
+            ) currentLocationRecording.speedAccuracyMetersPerSecond else null
+            val update = gpsFilter.update(
+                RecordingGpsFilter.Fix(
+                    point = currentLocationRecording,
+                    elapsedRealtimeNanos = currentLocationRecording.elapsedRealtimeNanos,
+                    accuracyMeters = if (currentLocationRecording.hasAccuracy()) currentLocationRecording.accuracy else Float.NaN,
+                    speedMetersPerSecond = if (currentLocationRecording.hasSpeed()) currentLocationRecording.speed else null,
+                    speedAccuracyMetersPerSecond = speedAccuracy
+                )
+            )
+            if (update != null) {
+                if (update.distanceMeters > 0f) {
 
                     val v = SharedPref.Companion.getValueRecording(baseContext)
 
                     if (v != 0) {
-                        distance1Recording -= lastLocationRecording?.distanceTo(currentLocationRecording)!!
-                        distance2Recording -= lastLocationRecording?.distanceTo(currentLocationRecording)!!
-                        distance3Recording -= lastLocationRecording?.distanceTo(currentLocationRecording)!!
+                        distance1Recording -= update.distanceMeters
+                        distance2Recording -= update.distanceMeters
+                        distance3Recording -= update.distanceMeters
 
                         CoroutineScope(Dispatchers.IO).launch {
                             calculationKmNechet()
@@ -766,9 +787,9 @@ class MyLocationServiceRecording : Service() {
                         }
 
                     } else {
-                        distance1Recording += lastLocationRecording?.distanceTo(currentLocationRecording)!!
-                        distance2Recording += lastLocationRecording?.distanceTo(currentLocationRecording)!!
-                        distance3Recording += lastLocationRecording?.distanceTo(currentLocationRecording)!!
+                        distance1Recording += update.distanceMeters
+                        distance2Recording += update.distanceMeters
+                        distance3Recording += update.distanceMeters
 
                         CoroutineScope(Dispatchers.IO).launch {
                             calculationKmChet()
@@ -1397,22 +1418,16 @@ class MyLocationServiceRecording : Service() {
 
                     }
 
+                }
+
+                // Codex: в файл и на карту попадают только принятые точки маршрута.
+                if (update.recordPoint) {
                     geoPointsList.add(GeoPoint(currentLocationRecording.latitude, currentLocationRecording.longitude))
-
                     sbL.append("${currentLocationRecording.latitude}, ${currentLocationRecording.longitude}, $distance1Recording /")
-//                if (mainDistanceChet > 0){
-//                    sbL.append("${currentLocationChet.latitude}, ${currentLocationChet.longitude}, $distanceChet /")
-//                } else {
-//                    sbL.append("${currentLocationChet.latitude}, ${currentLocationChet.longitude}, 0000000.0 /")
-//                }
-//                if (currentLocationRecording.speed > 0.4) {
-//
-//                }
-
                 }
 
                 val locModelRecording = LocationModelRecording(
-                    currentLocationRecording.speed,
+                    update.speedMetersPerSecond,
                     sbL,
                     distance1Recording,
                     distance2Recording,
@@ -1423,7 +1438,6 @@ class MyLocationServiceRecording : Service() {
                 sendLocDataRecording(locModelRecording)
                 Log.d("MyLog1", "distanceRecording: $distance1Recording")
             }
-            lastLocationRecording = currentLocationRecording
         }
     }
 

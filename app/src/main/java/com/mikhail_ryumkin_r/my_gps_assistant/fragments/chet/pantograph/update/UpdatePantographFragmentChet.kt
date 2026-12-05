@@ -15,6 +15,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class UpdatePantographFragmentChet : Fragment() {
     private lateinit var binding: FragmentUpdatePantographChetBinding
@@ -28,8 +29,9 @@ class UpdatePantographFragmentChet : Fragment() {
     ): View {
         binding = FragmentUpdatePantographChetBinding.inflate(inflater, container, false)
 
-        binding.edUpdateStartPantographChet.setText(args.itemPantographChet.startChet.toString())
-        binding.edUpdatePkStartPantographChet.setText(args.itemPantographChet.picketStartChet.toString())
+        // Codex: используем цифровой формат маршрутных отметок.
+        binding.edUpdateStartPantographChet.setText(String.format(Locale.ROOT, "%d", args.itemPantographChet.startChet))
+        binding.edUpdatePkStartPantographChet.setText(String.format(Locale.ROOT, "%d", args.itemPantographChet.picketStartChet))
 
         binding.fbUpdateCancelPantographChet.setOnClickListener {
             findNavController().navigate(R.id.action_updatePantographFragmentChet_to_listPantographFragmentChet)

@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.isVisible
 import androidx.navigation.findNavController
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.AsyncListDiffer
@@ -17,6 +18,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsC
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import kotlin.collections.ArrayList
+import java.util.Locale
 
 class AdapterLimitationsChet(listMain: ArrayList<ListItemLimitationsChet>, private var listLimitationsFragmentChet: ListLimitationsFragmentChet) : RecyclerView.Adapter<AdapterLimitationsChet.MyViewHolder>() {
     private var listArray = listMain
@@ -45,14 +47,17 @@ class AdapterLimitationsChet(listMain: ArrayList<ListItemLimitationsChet>, priva
 
         @SuppressLint("UseKtx")
         fun setData(item: ListItemLimitationsChet) = with(binding){
-            kmStartItemLimitationsChet.text = item.startChet.toString()
-            pkStartItemLimitationsChet.text = item.picketStartChet.toString()
-            kmFinishItemLimitationsChet.text = item.finishChet.toString()
-            pkFinishItemLimitationsChet.text = item.picketFinishChet.toString()
-            speedItemLimitationsChet.text = item.speedChet.toString()
-            limitationCheckChetItem.text = item.switchChetAdd.toString()
+            // Codex: используем цифровой формат маршрутных отметок.
+            kmStartItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.startChet)
+            pkStartItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.picketStartChet)
+            kmFinishItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.finishChet)
+            pkFinishItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.picketFinishChet)
+            speedItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.speedChet)
+            // Codex: показываем метку импорта, а цвет по-прежнему берём из флага временного предупреждения.
+            limitationCheckChetItem.text = item.importSource
+            limitationCheckChetItem.isVisible = item.importSource != null
 
-            if (limitationCheckChetItem.text == "1") {
+            if (item.switchChetAdd == 1) {
                 idItemLayoutLimitationsChet.setCardBackgroundColor(Color.parseColor(
                     PreferenceManager.getDefaultSharedPreferences(itemView.context)
                         .getString("color_limitation_time_key", "#FF009EDA")))

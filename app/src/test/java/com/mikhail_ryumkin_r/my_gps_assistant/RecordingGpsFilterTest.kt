@@ -1,0 +1,105 @@
+package com.mikhail_ryumkin_r.my_gps_assistant
+
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RecordingGpsFilter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+// Codex: воспроизводим дрожание, трогание и потерю сигнала без оборудования GPS.
+class RecordingGpsFilterTest {
+    @Test
+    fun stationaryDriftDoesNotAddDistanceOrPoints() {
+        val filter = newFilter()
+        assertTrue(filter.update(fix(1, 0f, 0.05f))!!.recordPoint)
+        listOf(3f, -2f, 4f, -3f, 2f, 0f).forEachIndexed { index, point ->
+            val update = filter.update(fix(index + 2, point, 0.05f))
+            assertNotNull(update)
+            assertFalse(update!!.recordPoint)
+            assertEquals(0f, update.distanceMeters, 0f)
+        }
+    }
+
+    @Test
+    fun speedWithinMeasurementErrorIsTreatedAsStationary() {
+        val filter = newFilter()
+        filter.update(fix(1, 0f, 0.3f).copy(speedAccuracyMetersPerSecond = 0.35f))
+        val first = filter.update(fix(2, 2f, 0.3f).copy(speedAccuracyMetersPerSecond = 0.35f))!!
+        val second = filter.update(fix(3, -2f, 0.3f).copy(speedAccuracyMetersPerSecond = 0.35f))!!
+        assertEquals(0f, first.distanceMeters, 0f)
+        assertEquals(0f, second.distanceMeters, 0f)
+        assertFalse(second.recordPoint)
+    }
+
+    @Test
+    fun slowStartCountsBothConfirmedIntervals() {
+        val filter = newFilter()
+        filter.update(fix(1, 0f, 0f))
+        val firstMoving = filter.update(fix(2, 0.4f, 0.4f))!!
+        assertEquals(0f, firstMoving.distanceMeters, 0f)
+        val confirmed = filter.update(fix(3, 0.9f, 0.6f))!!
+        assertEquals(0.7f, confirmed.distanceMeters, 0.001f)
+        val further = filter.update(fix(4, 1.65f, 0.9f))!!
+        assertEquals(0.75f, further.distanceMeters, 0.001f)
+        val newPoint = filter.update(fix(5, 2.7f, 1.2f))!!
+        assertTrue(newPoint.recordPoint)
+    }
+
+    @Test
+    fun jumpIsRejectedAndDoesNotBecomeTheReferencePoint() {
+        val filter = newFilter()
+        filter.update(fix(1, 0f, 10f))
+        filter.update(fix(2, 10f, 10f))
+        assertNull(filter.update(fix(3, 180f, 10f)))
+        val recovered = filter.update(fix(4, 30f, 10f))!!
+        assertEquals(30f, recovered.distanceMeters, 0.001f)
+        assertTrue(recovered.recordPoint)
+    }
+
+    @Test
+    fun abruptSpeedSpikeAtRestDoesNotAddDistance() {
+        val filter = newFilter()
+        filter.update(fix(1, 0f, 0f))
+        assertNull(filter.update(fix(2, 2f, 22f)))
+        assertEquals(0f, filter.update(fix(3, 1f, 0f))!!.distanceMeters, 0f)
+    }
+
+    @Test
+    fun poorAccuracyOldFixAndLongGapDoNotBridgeDistance() {
+        val filter = newFilter()
+        filter.update(fix(1, 0f, 12f))
+        assertNull(filter.update(fix(2, 180f, 12f, accuracy = 80f)))
+        assertNull(filter.update(fix(1, 0f, 12f)))
+        val resumed = filter.update(fix(12, 160f, 12f))!!
+        assertEquals(0f, resumed.distanceMeters, 0f)
+        assertFalse(resumed.recordPoint)
+        assertEquals(0f, filter.update(fix(13, 172f, 12f))!!.distanceMeters, 0f)
+        assertEquals(24f, filter.update(fix(14, 184f, 12f))!!.distanceMeters, 0.001f)
+    }
+
+    @Test
+    fun withoutSpeedOnlyContinuedMovementOutsideAccuracyIsCounted() {
+        val filter = newFilter()
+        filter.update(fix(1, 0f, null))
+        assertEquals(0f, filter.update(fix(2, 2f, null))!!.distanceMeters, 0f)
+        assertEquals(0f, filter.update(fix(3, 12f, null))!!.distanceMeters, 0f)
+        assertEquals(0f, filter.update(fix(4, 0f, null))!!.distanceMeters, 0f)
+        assertEquals(0f, filter.update(fix(5, 11f, null))!!.distanceMeters, 0f)
+        assertEquals(13f, filter.update(fix(6, 13f, null))!!.distanceMeters, 0.001f)
+    }
+
+    @Test
+    fun explicitlyReportedZeroAccuracyIsAccepted() {
+        val filter = newFilter()
+        assertTrue(filter.update(fix(1, 0f, 0f, accuracy = 0f))!!.recordPoint)
+        assertEquals(0f, filter.update(fix(2, 0f, 0f, accuracy = 0f))!!.distanceMeters, 0f)
+    }
+
+    private fun newFilter() = RecordingGpsFilter<Float> { first, second -> abs(first - second) }
+
+    private fun fix(second: Int, point: Float, speed: Float?, accuracy: Float = 5f) =
+        RecordingGpsFilter.Fix(point, second * 1_000_000_000L, accuracy, speed, 0.1f)
+}

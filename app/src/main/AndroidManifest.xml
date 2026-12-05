@@ -5,13 +5,22 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"
-        tools:ignore="BackgroundLocationPolicy" />
+    <!-- Codex: разрешение на фоновую геолокацию достаточно объявить один раз. -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"
         tools:ignore="BackgroundLocationPolicy" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"
         tools:ignore="ForegroundServicesPolicy" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <!-- Codex: разрешения для работы навигации с погашенным экраном и показа уведомления GPS. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Codex: разрешаем видеть установленные движки синтеза речи на Android 11 и новее. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".MainApp"
@@ -41,6 +50,8 @@
             android:name=".location.locationService.MyLocationService"
             android:foregroundServiceType="location"
             android:enabled="true"
+            android:exported="false"
+            android:stopWithTask="false"
             tools:ignore="ForegroundServicePermission" />
 
         <service

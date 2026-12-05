@@ -5,8 +5,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.provider.BaseColumns
+import androidx.core.database.sqlite.transaction
 import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbHelper
 import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbNameClass
+import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Direction
+import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Limit
+import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Point
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -58,6 +62,7 @@ class MyDbManagerLimitations(context: Context) {
             itemLimitationsChet.picketFinishChet = dataPicketFinishLimitationsChet
             itemLimitationsChet.speedChet = dataSpeedLimitationsChet
             itemLimitationsChet.switchChetAdd = dataSwitchAdd
+            itemLimitationsChet.importSource = cursor.getString(cursor.getColumnIndexOrThrow(MyDbNameClass.COLUMN_LIMITATION_SOURCE))
             itemLimitationsChet.idChet = dataIdLimitationsChet
             dataListLimitationsChet.add(itemLimitationsChet)
         }
@@ -125,6 +130,7 @@ class MyDbManagerLimitations(context: Context) {
             itemLimitationsNechet.picketFinishNechet = dataPicketFinishLimitationsNechet
             itemLimitationsNechet.speedNechet = dataSpeedLimitationsNechet
             itemLimitationsNechet.switchNechetAdd = dataSwitchAdd
+            itemLimitationsNechet.importSource = cursor.getString(cursor.getColumnIndexOrThrow(MyDbNameClass.COLUMN_LIMITATION_SOURCE))
             itemLimitationsNechet.idNechet = dataIdLimitationsNechet
             dataListLimitationsNechet.add(itemLimitationsNechet)
         }
@@ -154,6 +160,87 @@ class MyDbManagerLimitations(context: Context) {
     //---------------------------------------------------------------------------------------------------//
 
 
+
+    // Codex: добавляем выбранные ограничения одной транзакцией и пропускаем точные повторы.
+    internal suspend fun insertDu61(direction: Du61Direction, limits: List<Du61Limit>): Int =
+        withContext(Dispatchers.IO) {
+            val table = if (direction == Du61Direction.EVEN) du61EvenTable else du61OddTable
+            writeDu61 {
+                val existing = query(table.name, table.fields, null, null, null, null, null).use { cursor ->
+                    buildSet {
+                        while (cursor.moveToNext()) {
+                            add(Du61Limit(
+                                Du61Point(cursor.getInt(0), cursor.getInt(1)),
+                                Du61Point(cursor.getInt(2), cursor.getInt(3)),
+                                cursor.getInt(4)
+                            ))
+                        }
+                    }.toMutableSet()
+                }
+                var inserted = 0
+                for (limit in limits) {
+                    if (!existing.add(limit)) continue
+                    val values = ContentValues().apply {
+                        put(table.fields[0], limit.start.km)
+                        put(table.fields[1], limit.start.picket)
+                        put(table.fields[2], limit.end.km)
+                        put(table.fields[3], limit.end.picket)
+                        put(table.fields[4], limit.speed)
+                        put(table.switchColumn, 1)
+                        put(MyDbNameClass.COLUMN_LIMITATION_SOURCE, MyDbNameClass.DU61_SOURCE)
+                    }
+                    insertOrThrow(table.name, null, values)
+                    inserted++
+                }
+                inserted
+            }
+        }
+
+    // Codex: удаляем импортированные предупреждения только из таблицы выбранного направления.
+    internal suspend fun deleteDu61(direction: Du61Direction): Int = withContext(Dispatchers.IO) {
+        val table = if (direction == Du61Direction.EVEN) du61EvenTable else du61OddTable
+        writeDu61 {
+            val selection = "${MyDbNameClass.COLUMN_LIMITATION_SOURCE} = ?"
+            val args = arrayOf(MyDbNameClass.DU61_SOURCE)
+            delete(table.name, selection, args)
+        }
+    }
+
+    private fun <T> writeDu61(block: SQLiteDatabase.() -> T): T {
+        val database = myDbHelper.writableDatabase
+        try {
+            return database.transaction { block() }
+        } finally {
+            myDbHelper.close()
+        }
+    }
+
+    private class Du61Table(val name: String, val fields: Array<String>, val switchColumn: String)
+
+    private companion object {
+        val du61EvenTable = Du61Table(
+            MyDbNameClass.TABLE_NAME_LIMITATIONS_CHET,
+            arrayOf(
+                MyDbNameClass.COLUMN_START_LIMITATIONS_CHET,
+                MyDbNameClass.COLUMN_PICKET_START_LIMITATIONS_CHET,
+                MyDbNameClass.COLUMN_FINISH_LIMITATIONS_CHET,
+                MyDbNameClass.COLUMN_PICKET_FINISH_LIMITATIONS_CHET,
+                MyDbNameClass.COLUMN_SPEED_LIMITATIONS_CHET
+            ),
+            MyDbNameClass.COLUMN_SWITCH_LIMITATIONS_CHET
+        )
+        val du61OddTable = Du61Table(
+            MyDbNameClass.TABLE_NAME_LIMITATIONS_NECHET,
+            arrayOf(
+                MyDbNameClass.COLUMN_START_LIMITATIONS_NECHET,
+                MyDbNameClass.COLUMN_PICKET_START_LIMITATIONS_NECHET,
+                MyDbNameClass.COLUMN_FINISH_LIMITATIONS_NECHET,
+                MyDbNameClass.COLUMN_PICKET_FINISH_LIMITATIONS_NECHET,
+                MyDbNameClass.COLUMN_SPEED_LIMITATIONS_NECHET
+            ),
+            MyDbNameClass.COLUMN_SWITCH_LIMITATIONS_NECHET
+        )
+    }
 
     fun  closeDb(){
         myDbHelper.close()

@@ -15,6 +15,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import kotlin.getValue
 import kotlin.text.ifEmpty
+import java.util.Locale
 
 class UpdateLimitationsFragmentNechet : Fragment() {
     private lateinit var binding: FragmentUpdateLimitationsNechetBinding
@@ -28,12 +29,13 @@ class UpdateLimitationsFragmentNechet : Fragment() {
     ): View {
         binding = FragmentUpdateLimitationsNechetBinding.inflate(inflater, container, false)
 
-        binding.edUpdateStartLimitationsNechet.setText(args.itemLimitationsNechet.startNechet.toString())
-        binding.edUpdatePkStartLimitationsNechet.setText(args.itemLimitationsNechet.picketStartNechet.toString())
-        binding.edUpdateFinishLimitationsNechet.setText(args.itemLimitationsNechet.finishNechet.toString())
-        binding.edUpdatePkFinishLimitationsNechet.setText(args.itemLimitationsNechet.picketFinishNechet.toString())
-        binding.edUpdateSpeedLimitationsNechet.setText(args.itemLimitationsNechet.speedNechet.toString())
-        binding.editLimitationNechetUpdateSwitch.setText(args.itemLimitationsNechet.switchNechetAdd.toString())
+        // Codex: используем цифровой формат маршрутных отметок.
+        binding.edUpdateStartLimitationsNechet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsNechet.startNechet))
+        binding.edUpdatePkStartLimitationsNechet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsNechet.picketStartNechet))
+        binding.edUpdateFinishLimitationsNechet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsNechet.finishNechet))
+        binding.edUpdatePkFinishLimitationsNechet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsNechet.picketFinishNechet))
+        binding.edUpdateSpeedLimitationsNechet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsNechet.speedNechet))
+        binding.editLimitationNechetUpdateSwitch.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsNechet.switchNechetAdd))
 
         switchCheck = binding.editLimitationNechetUpdateSwitch.text.toString()
         Log.d("MyLog", "switchCheck: $switchCheck")

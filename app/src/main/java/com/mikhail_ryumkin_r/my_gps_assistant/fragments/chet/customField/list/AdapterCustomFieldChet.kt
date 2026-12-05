@@ -10,6 +10,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemCustomFieldChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.ListItemCustomFieldChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
+import java.util.Locale
 
 @Suppress("DEPRECATION")
 class AdapterCustomFieldChet(listMain: ArrayList<ListItemCustomFieldChet>, listCustomFieldFragmentChet: ListCustomFieldFragmentChet) : RecyclerView.Adapter<AdapterCustomFieldChet.MyViewHolder>() {
@@ -21,8 +22,9 @@ class AdapterCustomFieldChet(listMain: ArrayList<ListItemCustomFieldChet>, listC
 
         @SuppressLint("UseKtx")
         fun setData(item: ListItemCustomFieldChet) = with(binding){
-            kmStartItemCustomFieldChet.text = item.startChetCustom.toString()
-            pkStartItemCustomFieldChet.text = item.picketStartChetCustom.toString()
+            // Codex: используем цифровой формат маршрутных отметок.
+            kmStartItemCustomFieldChet.text = String.format(Locale.ROOT, "%d", item.startChetCustom)
+            pkStartItemCustomFieldChet.text = String.format(Locale.ROOT, "%d", item.picketStartChetCustom)
             tvCustomFieldChet.text = item.fieldChetCustom
 
             idItemLayoutCustomFieldChet.setOnClickListener {

@@ -20,6 +20,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class UpdateCustomFieldFragmentChet : Fragment() {
     private lateinit var binding: FragmentUpdateCustomFieldChetBinding
@@ -40,8 +41,9 @@ class UpdateCustomFieldFragmentChet : Fragment() {
 
         binding = FragmentUpdateCustomFieldChetBinding.inflate(inflater, container, false)
 
-        binding.edUpdateStartCustomFieldChet.setText(args.itemCustomFieldChet.startChetCustom.toString())
-        binding.edUpdatePkStartCustomFieldChet.setText(args.itemCustomFieldChet.picketStartChetCustom.toString())
+        // Codex: используем цифровой формат маршрутных отметок.
+        binding.edUpdateStartCustomFieldChet.setText(String.format(Locale.ROOT, "%d", args.itemCustomFieldChet.startChetCustom))
+        binding.edUpdatePkStartCustomFieldChet.setText(String.format(Locale.ROOT, "%d", args.itemCustomFieldChet.picketStartChetCustom))
         binding.editUpdateCustomFieldChet.setText(args.itemCustomFieldChet.fieldChetCustom)
 
         binding.fbUpdateCancelCustomFieldChet.setOnClickListener {

@@ -10,6 +10,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemPantographChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.ListItemPantographChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograph
+import java.util.Locale
 
 class AdapterPantographChet(listMain: ArrayList<ListItemPantographChet>, private var listPantographFragmentChet: ListPantographFragmentChet) : RecyclerView.Adapter<AdapterPantographChet.MyViewHolder>() {
     private var listArray = listMain
@@ -18,8 +19,9 @@ class AdapterPantographChet(listMain: ArrayList<ListItemPantographChet>, private
         private val binding = ItemPantographChetBinding.bind(view)
 
         fun setData(item: ListItemPantographChet) = with(binding){
-            kmStartItemPantographChet.text = item.startChet.toString()
-            pkStartItemPantographChet.text = item.picketStartChet.toString()
+            // Codex: используем цифровой формат маршрутных отметок.
+            kmStartItemPantographChet.text = String.format(Locale.ROOT, "%d", item.startChet)
+            pkStartItemPantographChet.text = String.format(Locale.ROOT, "%d", item.picketStartChet)
 
             idItemLayoutPantographChet.setOnClickListener {
                 val action = ListPantographFragmentChetDirections.actionListPantographFragmentChetToUpdatePantographFragmentChet(item)

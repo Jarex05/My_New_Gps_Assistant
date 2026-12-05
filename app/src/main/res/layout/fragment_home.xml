@@ -103,19 +103,45 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <TextView
-        android:id="@+id/tvKmPkList"
-        android:layout_width="352dp"
-        android:layout_height="393dp"
+    <!-- Codex: список начинается под элементами управления и прокручивается в доступной области. -->
+    <androidx.constraintlayout.widget.Barrier
+        android:id="@+id/activeLimitationsTop"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:barrierAllowsGoneWidgets="false"
+        app:barrierDirection="bottom"
+        app:constraint_referenced_ids="fStartStop,fCenter,tvKmPk" />
+
+    <!-- Codex: у каждой записи своя полоса прогресса. -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/activeLimitations"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
         android:layout_marginStart="30dp"
-        android:layout_marginTop="290dp"
-        android:elegantTextHeight="true"
+        android:layout_marginEnd="30dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="16dp"
+        android:scrollbars="vertical"
+        android:visibility="gone"
+        app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/activeLimitationsTop" />
+
+    <TextView
+        android:id="@+id/tvNoLimitations"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="30dp"
+        android:layout_marginTop="12dp"
         android:paddingTop="2dp"
-        android:textAlignment="textStart"
-        android:textColor="#000000"
+        android:text="@string/home_no_active_limitations"
+        android:textColor="#757575"
         android:textSize="15sp"
         android:textStyle="italic"
+        android:visibility="gone"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toBottomOf="@id/activeLimitationsTop" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

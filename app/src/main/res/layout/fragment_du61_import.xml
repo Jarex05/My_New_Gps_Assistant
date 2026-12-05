@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Codex: настройки выборки и предпросмотр импорта предупреждений ДУ-61. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:paddingStart="20dp"
+    android:paddingTop="64dp"
+    android:paddingEnd="20dp"
+    android:paddingBottom="172dp"
+    tools:context=".fragments.Du61ImportFragment">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/du61_settings"
+            android:textAppearance="?attr/textAppearanceHeadline6" />
+
+        <Button
+            android:id="@+id/selectPdf"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/du61_select_pdf" />
+
+        <TextView
+            android:id="@+id/fileName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp" />
+
+        <RadioGroup
+            android:id="@+id/direction"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checkedButton="@id/du61Even"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/du61Even"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/du61_even" />
+
+            <RadioButton
+                android:id="@+id/du61Odd"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/du61_odd" />
+        </RadioGroup>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/kmFrom"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:autofillHints=""
+                android:hint="@string/du61_km_from"
+                android:inputType="number"
+                android:maxLength="4"
+                android:singleLine="true"
+                tools:ignore="Autofill" />
+
+            <EditText
+                android:id="@+id/kmTo"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:autofillHints=""
+                android:hint="@string/du61_km_to"
+                android:inputType="number"
+                android:maxLength="4"
+                android:singleLine="true"
+                tools:ignore="Autofill" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/speedFrom"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:autofillHints=""
+                android:hint="@string/du61_speed_from"
+                android:inputType="number"
+                android:maxLength="4"
+                android:singleLine="true"
+                tools:ignore="Autofill" />
+
+            <EditText
+                android:id="@+id/speedTo"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:autofillHints=""
+                android:hint="@string/du61_speed_to"
+                android:inputType="number"
+                android:maxLength="4"
+                android:singleLine="true"
+                tools:ignore="Autofill" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/du61_filter_help" />
+
+        <Button
+            android:id="@+id/previewImport"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:enabled="false"
+            android:text="@string/du61_preview" />
+
+        <ProgressBar
+            android:id="@+id/progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:indeterminate="true"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite" />
+
+        <Button
+            android:id="@+id/deleteImported"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/du61_delete" />
+
+    </LinearLayout>
+</ScrollView>

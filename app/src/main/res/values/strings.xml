@@ -1,22 +1,18 @@
 <resources>
+    <!-- Codex: убраны ресурсы, на которые больше нет ссылок. -->
     <string name="app_name">Gps Assistant</string>
     <string name="nav_open">Открыть</string>
     <string name="nav_close">Закрыть</string>
     <string name="home">Главная</string>
     <string name="route">Маршруты</string>
     <string name="recording_a_route">Запись маршрута</string>
-    <string name="settings">Настройки</string>
     <string name="settingsPreference">Настройки</string>
     <string name="setFragment">Установка начала записи км</string>
-    <!-- TODO: Remove or change this placeholder text -->
-    <string name="hello_blank_fragment">Hello blank fragment</string>
-    <string name="switch1">Чётный/Нечётный</string>
     <string name="offSwitch">Чётный</string>
     <string name="onSwitch">Нечётный</string>
     <string name="create">Создать</string>
     <string name="limitation_chet">Ограничение</string>
     <string name="limitation_nechet">Ограничение</string>
-    <string name="demarcation">|</string>
     <string name="lowering_chet">Опускание</string>
     <string name="lowering_nechet">Опускание</string>
     <string name="braking_chet">Торможение</string>
@@ -30,7 +26,7 @@
     <string name="location_dialog_message">Включить геолокацию?</string>
     <string name="distance_save_dialog">Дистанция:</string>
     <string name="save_dialog">Сохранить</string>
-    <string name="cancel_save_dialog">Выйти</string>
+    <string name="cancel_save_dialog">Отмена</string>
     <string name="name_save_dialog">Название маршрута</string>
     <string name="itemDistance">0000.000 км</string>
     <string name="nameItem">Название</string>
@@ -108,15 +104,6 @@
     <string name="router_name">Запись маршрута</string>
 
     <!--    Поля на главном экране-->
-    <string name="km_15">15</string>
-    <string name="km_25">25</string>
-    <string name="km_40">40</string>
-    <string name="km_50">50</string>
-    <string name="km_55">55</string>
-    <string name="km_60">60</string>
-    <string name="km_65">65</string>
-    <string name="km_70">70</string>
-    <string name="km_75">75</string>
 
     <!--    Фрагмент Redacktor ADD для четного-->
     <string name="fragment_add_km_start_redacktor_chet">Км. начало</string>
@@ -172,4 +159,41 @@
     <string name="zagolovok_update_redacktor_chet">Изменение километра для автоматического прибавления или уменьшения метража при записи маршрута чётного направления</string>
     <string name="zagolovok_redacktor_nechet">Добавление километра для автоматического прибавления или уменьшения метража при записи маршрута нечётного направления</string>
     <string name="zagolovok_update_redacktor_nechet">Изменение километра для автоматического прибавления или уменьшения метража при записи маршрута нечётного направления</string>
+    <!-- Codex: сообщения о результате импорта и экспорта маршрутов. -->
+    <string name="track_import_success">Маршрут импортирован</string>
+    <string name="track_import_invalid">Файл маршрута повреждён или имеет неподдерживаемый формат</string>
+    <string name="track_import_failed">Не удалось импортировать маршрут</string>
+    <string name="track_export_success">Файл маршрута сохранён</string>
+    <string name="track_export_failed">Не удалось сохранить файл маршрута</string>
+
+    <!-- Codex: подсказки и результат сохранения записанного маршрута. -->
+    <string name="track_save_distance">%1$s км</string>
+    <string name="track_save_title_required">Введите название маршрута</string>
+    <string name="track_save_success">Маршрут сохранён!</string>
+    <string name="track_save_failed">Не удалось сохранить маршрут. Попробуйте ещё раз.</string>
+    <!-- Codex: подтверждение отказа от сохранения записи. -->
+    <string name="track_discard_title">Не сохранять маршрут?</string>
+    <string name="track_discard_message">Записанный маршрут будет потерян. Вы уверены?</string>
+    <string name="track_discard_keep">Вернуться</string>
+    <string name="track_discard_confirm">Не сохранять</string>
+    <!-- Codex: декоративный разделитель без переводимого текста. -->
+    <string name="settings_divider" translatable="false">---------------------------------------</string>
+    <!-- Codex: подписи списка действующих и предстоящих ограничений. -->
+    <string name="home_no_active_limitations">Ограничений нет</string>
+    <string name="home_limitation_speed">%1$d</string>
+    <string name="home_limitation_section">%1$d км %2$d пк — %3$d км %4$d пк</string>
+    <string name="home_limitation_progress">Проезд ограничения %1$d км/ч, %2$s</string>
+    <!-- Codex: состояния фоновой навигации в постоянном уведомлении. -->
+    <string name="navigation_gps_waiting">Ожидание свежих координат GPS</string>
+    <string name="navigation_restored_waiting">Навигация перезапущена. Ожидание GPS</string>
+    <string name="navigation_gps_lost">Потерян сигнал GPS. Предупреждения приостановлены</string>
+    <string name="navigation_gps_disabled">Геолокация выключена. Предупреждения приостановлены</string>
+    <string name="navigation_gps_no_permission">Требуется доступ к точной геолокации</string>
+    <!-- Codex: переключатель нового сценария озвучивания за два километра. -->
+    <string name="detailed_advance_warning">Подробное предупреждение за 2 км</string>
+    <string name="detailed_advance_warning_description">Озвучивать скорость, километр, пикет и длину участка офлайн-голосом</string>
+    <!-- Codex: состояние подготовки приложения и повтор открытия баз. -->
+    <string name="startup_preparing">Подготовка приложения…</string>
+    <string name="startup_failed">Не удалось открыть данные приложения</string>
+    <string name="startup_retry">Повторить</string>
 </resources>

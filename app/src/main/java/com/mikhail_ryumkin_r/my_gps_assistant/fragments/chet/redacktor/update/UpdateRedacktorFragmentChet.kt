@@ -11,6 +11,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateRedacktorChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.MyDbManagerRedacktor
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
+import java.util.Locale
 
 class UpdateRedacktorFragmentChet : Fragment() {
     private lateinit var binding: FragmentUpdateRedacktorChetBinding
@@ -23,8 +24,9 @@ class UpdateRedacktorFragmentChet : Fragment() {
     ): View {
         binding = FragmentUpdateRedacktorChetBinding.inflate(inflater, container, false)
 
-        binding.updateStartRedacktorChet.setText(args.itemRedacktorChet.startChet.toString())
-        binding.updatePkStartRedacktorChet.setText(args.itemRedacktorChet.picketStartChet.toString())
+        // Codex: используем цифровой формат маршрутных отметок.
+        binding.updateStartRedacktorChet.setText(String.format(Locale.ROOT, "%d", args.itemRedacktorChet.startChet))
+        binding.updatePkStartRedacktorChet.setText(String.format(Locale.ROOT, "%d", args.itemRedacktorChet.picketStartChet))
         binding.updateMinusRedacktorChet.setText(args.itemRedacktorChet.minusChet)
         binding.updatePlusRedacktorChet.setText(args.itemRedacktorChet.plusChet)
 

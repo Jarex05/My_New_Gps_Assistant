@@ -18,6 +18,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.View.OnClickListener
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.Switch
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcher
@@ -26,16 +27,19 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.core.view.marginBottom
+import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.activityViewModels
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import com.mikhail_ryumkin_r.my_gps_assistant.MainActivity
 import com.mikhail_ryumkin_r.my_gps_assistant.MainApp
 import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentHomeBinding
-import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.FragmentLatLongKmToServiceModel
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModel
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MyLocationService
 import com.mikhail_ryumkin_r.my_gps_assistant.mainViewModels.MainViewModel
@@ -55,25 +59,17 @@ import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 import kotlin.getValue
 import kotlin.text.toDouble
-import android.graphics.Color
-import android.graphics.Typeface
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
-import android.text.style.StyleSpan
 
 @Suppress("DEPRECATION")
 class HomeFragment : Fragment() {
     private var polyline = Polyline()
-    private var polyline1 = Polyline()
     private var isServiceRunning = false
     private lateinit var pLauncher: ActivityResultLauncher<Array<String>>
-    private var locationModel: LocationModel? = null
-    private val distanceArray = ArrayList<Float>()
-    private val listOgrFakt: MutableList<ListOgrFakt> = mutableListOf()
-//    val listOgrFakt = mutableListOf<Int>()
-    private var firstStart = true
+    // Codex: у каждой строки ограничения собственный индикатор проезда.
+    private val limitationsAdapter = ActiveLimitationsAdapter()
+    private var limitationsLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+    // Codex: Для каждого загруженного маршрута используется отдельный список точек.
+    private var displayedRoutePoints: List<GeoPoint>? = null
     private lateinit var mLocOverlay: MyLocationNewOverlay
 
     @SuppressLint("UseSwitchCompatOrMaterialCode")
@@ -94,14 +90,15 @@ class HomeFragment : Fragment() {
         return binding.root
     }
 
-    data class ListOgrFakt(val nachalo: Int,
-                           val piketNachalo: Int,
-                           val finish: Int,
-                           val piketFinish: Int,
-                           val speed: Int,){
-        override fun toString(): String {
-            return super.toString()
+    override fun onDestroyView() {
+        limitationsLayoutListener?.let { listener ->
+            activity?.window?.decorView?.viewTreeObserver?.removeOnGlobalLayoutListener(listener)
         }
+        limitationsLayoutListener = null
+        // Codex: принимаем события GPS только пока существует экран.
+        LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(receiver)
+        binding.activeLimitations.adapter = null
+        super.onDestroyView()
     }
 
     private fun settingsOsm() {
@@ -111,6 +108,18 @@ class HomeFragment : Fragment() {
         )
         Configuration.getInstance().userAgentValue = BuildConfig.APPLICATION_ID
     }
+
+    // Codex: Android 12 и новее запрашивает точную геолокацию вместе с приблизительной.
+    private val preciseLocationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        if (hasPreciseLocation()) checkAndRequestBackgroundPermission()
+        else showToast(getString(R.string.navigation_gps_no_permission))
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {}
 
     private val backgroundPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -129,7 +138,17 @@ class HomeFragment : Fragment() {
         setOnClicks()
         checkServiceState()
         registerLocReceiver()
+        binding.activeLimitations.adapter = limitationsAdapter
+        // Codex: обновление прогресса не должно мигать при каждом сообщении GPS.
+        binding.activeLimitations.itemAnimator = null
+        keepLimitationsAboveBottomBar()
         locationUpdate()
+        // Codex: Передаём вновь выбранный маршрут работающему сервису.
+        model.currentTrack.observe(viewLifecycleOwner) { track ->
+            if (isServiceRunning && (activity as? MainActivity)?.isStartupReady != false) {
+                sendRouteToService(track.id)
+            }
+        }
 
         switch = binding.switch1
 
@@ -145,20 +164,15 @@ class HomeFragment : Fragment() {
     }
 
     private fun checkAndRequestBackgroundPermission() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            checkPermissionBefore10()
-            return
-        }
+        if (!hasPreciseLocation()) return
+        if (::mLocOverlay.isInitialized) mLocOverlay.enableMyLocation() else getTrack()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
 
         val backgroundGranted = ContextCompat.checkSelfPermission(
             requireActivity(), Manifest.permission.ACCESS_BACKGROUND_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
 
-        if (backgroundGranted) {
-            getTrack()
-        } else {
-            showBackgroundRationaleDialog()
-        }
+        if (!backgroundGranted) showBackgroundRationaleDialog()
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -187,18 +201,25 @@ class HomeFragment : Fragment() {
             .show()
     }
 
-    private fun checkPermissionBefore10() {
+    private fun hasPreciseLocation(): Boolean =
+        ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
 
-        val fineLocation = ContextCompat.checkSelfPermission(
-            requireContext(),
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
+    private fun requestPreciseLocation() {
+        preciseLocationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
 
-        if (fineLocation) {
-            getTrack()
-        } else {
-            backgroundPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
+    // Codex: на Android 13 и новее один раз запрашиваем показ состояния навигации в шторке.
+    private fun requestNavigationNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val context = requireContext()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val preferences = context.getSharedPreferences("navigation_ui", Context.MODE_PRIVATE)
+        if (preferences.getBoolean("asked_for_notifications", false)) return
+        preferences.edit { putBoolean("asked_for_notifications", true) }
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private fun checkLocationEnabled(){
@@ -245,6 +266,34 @@ class HomeFragment : Fragment() {
         binding.map.overlays.add(mLocOverlay)
     }
 
+    // Codex: нижняя панель и кнопка навигации находятся поверх экрана, поэтому учитываем их фактические границы.
+    private fun keepLimitationsAboveBottomBar() = with(binding) {
+        val host = requireActivity()
+        val bottomBar = host.findViewById<View>(R.id.bottomAppBar)
+        val bottomButton = host.findViewById<View>(R.id.fab)
+        val bottomOverlays = listOf(bottomBar, bottomButton)
+        val gap = activeLimitations.marginBottom
+        val windowPosition = IntArray(2)
+
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            if (!root.isAttachedToWindow) return@OnGlobalLayoutListener
+            root.getLocationInWindow(windowPosition)
+            val rootBottom = windowPosition[1] + root.height
+            var visibleBottom = rootBottom
+            for (obstacle in bottomOverlays) {
+                if (!obstacle.isShown || obstacle.height == 0) continue
+                obstacle.getLocationInWindow(windowPosition)
+                visibleBottom = minOf(visibleBottom, windowPosition[1])
+            }
+            val bottomMargin = (rootBottom - visibleBottom).coerceIn(0, root.height) + gap
+            if (activeLimitations.marginBottom != bottomMargin) {
+                activeLimitations.updateLayoutParams<ViewGroup.MarginLayoutParams> { this.bottomMargin = bottomMargin }
+            }
+        }
+        limitationsLayoutListener = listener
+        host.window.decorView.viewTreeObserver.addOnGlobalLayoutListener(listener)
+    }
+
     @SuppressLint("DefaultLocale", "UseKtx")
     private fun locationUpdate() = with(binding){
         model.locationUpdates.observe(viewLifecycleOwner){
@@ -258,91 +307,18 @@ class HomeFragment : Fragment() {
             tvSpeed.text = speed
             updatePolyline(it.geoPointsTrack)
 
-            listOgrFakt.clear()
-
-            // 1. Создаем конструктор красивого текста
-            val builder = SpannableStringBuilder()
-
-            if (it.listOgrFakt.isEmpty()) {
-                val emptyText = "Ограничений нет"
-                builder.append(emptyText)
-                builder.setSpan(
-                    ForegroundColorSpan(Color.GRAY),
-                    0,
-                    emptyText.length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-            } else {
-                for ((index, item) in it.listOgrFakt.withIndex()) {
-                    // Добавляем данные в локальный список
-                    listOgrFakt.add(
-                        ListOgrFakt(
-                            item.nachalo,
-                            item.piketNachalo,
-                            item.finish,
-                            item.piketFinish,
-                            item.speed
-                        )
-                    )
-
-                    // 1. СКОРОСТЬ (в самое начало, красная, крупная и жирная)
-                    val speedStart = builder.length
-                    val speedText = "${item.speed}  " // Пробелы для отступа от координат
-                    builder.append(speedText)
-
-                    builder.setSpan(
-                        ForegroundColorSpan(Color.parseColor("#D32F2F")), // Насыщенный красный цвет
-                        speedStart,
-                        builder.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
-                    builder.setSpan(
-                        StyleSpan(Typeface.BOLD), // Жирный шрифт
-                        speedStart,
-                        builder.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
-                    builder.setSpan(
-                        RelativeSizeSpan(1.40f), // Увеличиваем размер на 25% (крупнее остального текста)
-                        speedStart,
-                        builder.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
-
-                    // 2. НАЧАЛО — КОНЕЦ (чуть меньше скорости, но тоже немного жирные)
-                    val coordsStart = builder.length
-                    val coordsText = "${item.nachalo} км ${item.piketNachalo} пк — ${item.finish} км ${item.piketFinish} пк"
-                    builder.append(coordsText)
-
-                    builder.setSpan(
-                        StyleSpan(Typeface.BOLD), // Жирное выделение для координат
-                        coordsStart,
-                        builder.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
-                    builder.setSpan(
-                        RelativeSizeSpan(1.20f), // Чуть больше обычного текста (1.05), но меньше скорости (1.25)
-                        coordsStart,
-                        builder.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    )
-
-                    // 3. СБРОС НА НОВУЮ СТРОКУ (если это не последний элемент списка)
-                    if (index < it.listOgrFakt.size - 1) {
-                        builder.append("\n\n")
-                    }
-                }
-            }
-
-            // Выводим готовый результат в текстовое поле
-            tvKmPkList.text = builder
-            locationModel = it
+            activeLimitations.isVisible = it.listOgrFakt.isNotEmpty()
+            tvNoLimitations.isVisible = it.listOgrFakt.isEmpty()
+            limitationsAdapter.submitList(it.listOgrFakt)
         }
     }
 
     private fun resetUiOnStop() = with(binding) {
-        listOgrFakt.clear()
-        tvKmPkList.text = ""
+        limitationsAdapter.submitList(emptyList())
+        activeLimitations.isVisible = false
+        tvNoLimitations.isVisible = false
+        // Codex: Очищаем линию маршрута на карте при сбросе состояния сервиса.
+        updatePolyline(arrayListOf())
 
         // 3. Явно возвращаем видимость переключателю (радиокнопке/свитчу) и скрываем карту/скорость
         switch1.isVisible = true
@@ -356,13 +332,18 @@ class HomeFragment : Fragment() {
     @SuppressLint("ImplicitSamInstance")
     private fun startStopService() {
         if (!isServiceRunning && !MyLocationService.isRunning){
+            if (!hasPreciseLocation()) {
+                requestPreciseLocation()
+                return
+            }
             isServiceRunning = true // Сначала ставим флаг
             startLocService()
+            requestNavigationNotifications()
 
         } else {
             isServiceRunning = false // Сначала сбрасываем флаг, чтобы заблокировать запоздалые данные из сервиса!
 
-            activity?.stopService(Intent(activity, MyLocationService::class.java))
+            activity?.let { MyLocationService.stopNavigation(it) }
             binding.fStartStop.setImageResource(R.drawable.is_play)
 
             resetUiOnStop()
@@ -390,13 +371,8 @@ class HomeFragment : Fragment() {
         }
     }
 
-    @SuppressLint("ObsoleteSdkInt")
     private fun startLocService() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O){
-            activity?.startForegroundService(Intent(activity, MyLocationService::class.java))
-        }else{
-            activity?.startService(Intent(activity, MyLocationService::class.java))
-        }
+        sendRouteToService(model.currentTrack.value?.id)
         binding.fStartStop.setImageResource(R.drawable.is_stop)
 
         switch.isVisible = switch.isGone
@@ -406,9 +382,24 @@ class HomeFragment : Fragment() {
         binding.tvKmPk.isGone = binding.tvKmPk.isVisible
     }
 
+    // Codex: Передаём идентификатор выбранного маршрута при запуске сервиса и при смене маршрута.
+    private fun sendRouteToService(routeId: Int?) {
+        val activity = requireActivity()
+        val intent = Intent(activity, MyLocationService::class.java)
+        routeId?.let { intent.putExtra(MyLocationService.EXTRA_ROUTE_ID, it) }
+        ContextCompat.startForegroundService(activity, intent)
+    }
+
     override fun onResume() {
         super.onResume()
+        if ((activity as? MainActivity)?.isStartupReady != false) checkLocationEnabled()
+    }
+
+    // Codex: открываем системные запросы GPS только после снятия экрана подготовки.
+    internal fun onStartupReady() {
+        if (!isResumed) return
         checkLocationEnabled()
+        if (isServiceRunning) model.currentTrack.value?.let { sendRouteToService(it.id) }
     }
 
     override fun onPause() {
@@ -431,7 +422,7 @@ class HomeFragment : Fragment() {
         }
 
         Log.d("MyLog150", "onPause")
-        mLocOverlay.disableMyLocation()
+        if (::mLocOverlay.isInitialized) mLocOverlay.disableMyLocation()
 
         switch = binding.switch1
 
@@ -467,8 +458,7 @@ class HomeFragment : Fragment() {
 
     private fun registerLocReceiver(){
         val locFilter = IntentFilter(MyLocationService.LOC_MODEL_INTENT)
-        LocalBroadcastManager.getInstance(activity as AppCompatActivity)
-            .registerReceiver(receiver, locFilter)
+        LocalBroadcastManager.getInstance(requireContext()).registerReceiver(receiver, locFilter)
     }
 
     private fun getTrack() = with(binding) {
@@ -484,67 +474,20 @@ class HomeFragment : Fragment() {
             map.overlays.add(mLocOverlay)
         }
 
-        model.currentTrack.observe(viewLifecycleOwner){
-            val polyline = getPolyline(it.geoPoints)
-//            map.overlays.add(polyline)
-//            goToStartPosition(polyline.actualPoints[0])
-//            centerLocation()
+    }
+
+    // Codex: Заменяем линию на карте после получения нового маршрута от сервиса.
+    private fun updatePolyline(points: ArrayList<GeoPoint>) {
+        if (displayedRoutePoints !== points) {
+            displayedRoutePoints = points
+            polyline.setPoints(points)
+            binding.map.invalidate()
         }
-    }
-
-    private fun goToStartPosition(startPosition: GeoPoint){
-        binding.map.controller.zoomTo(13.0)
-        binding.map.controller.animateTo(startPosition)
-    }
-
-    private fun getPolyline(geoPoints: String): Polyline {
-
-        val list = geoPoints.split("/")
-        distanceArray.clear()
-        list.forEach {
-            if (it.isEmpty()) return@forEach
-            val points = it.split(",")
-            polyline1.addPoint(GeoPoint(points[0].toDouble(), points[1].toDouble()))
-            distanceArray.add(points[2].toFloat())
-
-            val fragmentLatLongKmToService = FragmentLatLongKmToServiceModel(
-                geoPoints,
-
-                )
-            sendFragmentLatLongKmToService(fragmentLatLongKmToService)
-        }
-        return polyline1
-    }
-
-    private fun sendFragmentLatLongKmToService(fragmentLatLongKmToService: FragmentLatLongKmToServiceModel){
-        val intentLatLongKmToService = Intent(FRAGMENT_LAT_LONG_KM_TO_SERVICE)
-        intentLatLongKmToService.putExtra(FRAGMENT_LAT_LONG_KM_TO_SERVICE, fragmentLatLongKmToService)
-        context?.let { LocalBroadcastManager.getInstance(it).sendBroadcast(intentLatLongKmToService) }
-    }
-
-    private fun fillPolyline(list: ArrayList<GeoPoint>) {
-        list.forEach {
-            polyline.addPoint(it)
-        }
-    }
-
-    private fun updatePolyline(list: ArrayList<GeoPoint>) {
-        if (list.size > 1 && firstStart){
-            fillPolyline(list)
-            firstStart = false
-        }
-    }
-
-    override fun onDetach() {
-        super.onDetach()
-        LocalBroadcastManager.getInstance(activity as AppCompatActivity)
-            .unregisterReceiver(receiver)
     }
 
     companion object {
         @JvmStatic
         fun newInstance() = HomeFragment()
 
-        const val FRAGMENT_LAT_LONG_KM_TO_SERVICE = "fragment_lat_long_km_to_service"
     }
 }

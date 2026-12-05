@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.util.Log
 import android.view.Gravity
 import android.view.MenuItem
 import android.view.ViewGroup
@@ -16,14 +17,13 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcher
 import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.Toolbar
 import androidx.core.view.GravityCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.drawerlayout.widget.DrawerLayout
-import androidx.fragment.app.FragmentManager
-import com.google.android.material.bottomnavigation.BottomNavigationView
-import com.google.android.material.floatingactionbutton.FloatingActionButton
+import androidx.fragment.app.commit
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import com.google.android.material.navigation.NavigationView
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ActivityMainBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.HomeFragment
@@ -41,52 +41,34 @@ import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.customField.CustomF
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.customField.CustomFieldNechetFragment
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.openFragment
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelectedListener {
 
-    private lateinit var fragmentManager: FragmentManager
     private lateinit var binding: ActivityMainBinding
+    private var startupJob: Job? = null
+    internal var isStartupReady = false
+        private set
 
-    private lateinit var fab: FloatingActionButton
-    private lateinit var drawerLayout: DrawerLayout
-    private lateinit var bottomNavigationView: BottomNavigationView
-    private lateinit var navigationView: NavigationView
-    private lateinit var toolbar: Toolbar
-
-    @SuppressLint("ObsoleteSdkInt")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-//        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT){
-//            window.setFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-//                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-//        }
-
-        bottomNavigationView = binding.bottomNavigation
-        fab = binding.fab
-        drawerLayout = binding.drawerLayout
-        navigationView = binding.navigationDrawer
-        toolbar = binding.toolbar
-
+        binding.drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED, GravityCompat.START)
         setSupportActionBar(binding.toolbar)
 
         val toggle = ActionBarDrawerToggle(this, binding.drawerLayout, binding.toolbar, R.string.nav_open, R.string.nav_close)
         binding.drawerLayout.addDrawerListener(toggle)
         toggle.syncState()
 
-        if (savedInstanceState == null) {
-            supportFragmentManager.beginTransaction().replace(R.id.frame_layout, HomeFragment())
-                .addToBackStack(null)
-                .commit()
-            navigationView.setCheckedItem(R.id.bottom_home)
-        }
-
         binding.navigationDrawer.setNavigationItemSelectedListener(this)
 
         binding.bottomNavigation.background = null
         binding.bottomNavigation.setOnItemSelectedListener { item ->
+            if (!isStartupReady) return@setOnItemSelectedListener false
             when(item.itemId) {
                 R.id.bottom_home -> openFragment(HomeFragment.newInstance())
                 R.id.bottom_route -> openFragment(RoutesFragment.newInstance())
@@ -94,16 +76,56 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
             true
         }
 
-        fragmentManager = supportFragmentManager
-        openFragment(HomeFragment())
-
         binding.fab.setOnClickListener {
-            showBottomDialog()
+            if (isStartupReady) showBottomDialog()
         }
+        binding.startupRetry.setOnClickListener { prepareStartup() }
+        prepareStartup()
+    }
 
+    // Codex: блокируем управление до завершения подготовки, а при ошибке разрешаем повторить.
+    private fun prepareStartup() {
+        if (isStartupReady || startupJob?.isActive == true) return
+        binding.startupProgress.isVisible = true
+        binding.startupRetry.isVisible = false
+        binding.startupMessage.setText(R.string.startup_preparing)
+        startupJob = lifecycleScope.launch {
+            try {
+                (application as MainApp).prepareStartup()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("MainActivity", "Не удалось подготовить базы данных", e)
+                binding.startupProgress.isVisible = false
+                binding.startupMessage.setText(R.string.startup_failed)
+                binding.startupRetry.isVisible = true
+                return@launch
+            }
+
+            lifecycle.withResumed {
+                if (supportFragmentManager.findFragmentById(R.id.frame_layout) == null) {
+                    // Codex: открываем первый экран один раз и снимаем блокировку после его подключения.
+                    supportFragmentManager.commit {
+                        replace(R.id.frame_layout, HomeFragment.newInstance())
+                        runOnCommit { showPreparedScreen() }
+                    }
+                } else {
+                    showPreparedScreen()
+                }
+            }
+        }
+    }
+
+    private fun showPreparedScreen() {
+        isStartupReady = true
+        binding.mainContent.isVisible = true
+        binding.startupOverlay.isVisible = false
+        binding.drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, GravityCompat.START)
+        (supportFragmentManager.findFragmentById(R.id.frame_layout) as? HomeFragment)?.onStartupReady()
     }
 
     override fun onNavigationItemSelected(item: MenuItem): Boolean {
+        if (!isStartupReady) return false
         when(item.itemId) {
             R.id.recording_a_route -> openFragment(RecordingARouteFragment.newInstance())
             R.id.settings -> openFragment(SettingsFragment())
@@ -116,6 +138,10 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
     @Deprecated("Deprecated in Java")
     @SuppressLint("MissingSuperCall")
     override fun onBackPressed() {
+        if (!isStartupReady) {
+            finish()
+            return
+        }
         if (binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
         } else {

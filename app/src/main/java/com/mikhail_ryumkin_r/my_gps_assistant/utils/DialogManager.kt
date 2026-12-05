@@ -1,15 +1,17 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.utils
 
-import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
+import android.util.Log
 import android.view.LayoutInflater
 import android.widget.Toast
+import androidx.core.graphics.drawable.toDrawable
 import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.SaveDialogBinding
-import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.TrackItemChet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 object DialogManager {
 
@@ -57,39 +59,73 @@ object DialogManager {
 
     // ************************************************************
 
-    @SuppressLint("UseKtx")
-    fun chowSaveDialog(context: Context, item: TrackItemChet?, listenerTrack: ListenerTrack){
-        val builder = AlertDialog.Builder(context)
+    // Codex: подтверждаем сохранение только после завершения записи в базу.
+    fun showSaveDialog(
+        context: Context,
+        scope: CoroutineScope,
+        distance: String,
+        onDismiss: () -> Unit,
+        saveTrack: suspend (String) -> Unit
+    ): AlertDialog {
         val binding = SaveDialogBinding.inflate(LayoutInflater.from(context), null, false)
-        builder.setView(binding.root)
-        val dialogSave = builder.create()
-        binding.apply {
+        val dialog = AlertDialog.Builder(context).setView(binding.root).create()
+        // Codex: случайное нажатие снаружи или кнопка «Назад» не закрывают черновик.
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        binding.tvDistance.text = context.getString(R.string.track_save_distance, distance)
 
-            val distance = "${item?.distance} км"
-            tvDistance.text = distance
-
-            bSave.setOnClickListener {
-                val dialogTitleTrackChet = binding.idTrackTitle.text.toString()
-                if (dialogTitleTrackChet == ""){
-                    Toast.makeText(context, "Введите название маршрута!", Toast.LENGTH_LONG).show()
-                } else {
-                    item?.title = dialogTitleTrackChet
-                    listenerTrack.onClickTrack()
-                    dialogSave.dismiss()
-                }
-//                listenerTrack.onClickTrack()
-//                dialogSave.dismiss()
-            }
-            bCancel.setOnClickListener {
-                dialogSave.dismiss()
-            }
-            dialogSave.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            dialogSave.show()
+        fun setSaving(saving: Boolean) {
+            binding.bSave.isEnabled = !saving
+            binding.bCancel.isEnabled = !saving
+            binding.idTrackTitle.isEnabled = !saving
         }
-    }
 
-    interface ListenerTrack{
-        fun onClickTrack()
+        binding.bSave.setOnClickListener {
+            if (!dialog.isShowing || !binding.bSave.isEnabled) return@setOnClickListener
+            val title = binding.idTrackTitle.text.toString()
+            if (title.isBlank()) {
+                binding.idTrackTitle.error = context.getString(R.string.track_save_title_required)
+                return@setOnClickListener
+            }
+
+            // Codex: блокируем повторное нажатие, а при ошибке оставляем название в форме.
+            setSaving(true)
+            scope.launch {
+                try {
+                    saveTrack(title)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("DialogManager", "Не удалось сохранить запись маршрута", e)
+                    setSaving(false)
+                    Toast.makeText(context, R.string.track_save_failed, Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+
+                dialog.dismiss()
+                Toast.makeText(context, R.string.track_save_success, Toast.LENGTH_SHORT).show()
+            }
+        }
+        // Codex: отменяем запись только после явного подтверждения.
+        val discardDialog = AlertDialog.Builder(context)
+            .setTitle(R.string.track_discard_title)
+            .setMessage(R.string.track_discard_message)
+            .setNegativeButton(R.string.track_discard_keep, null)
+            .setPositiveButton(R.string.track_discard_confirm) { _, _ -> dialog.dismiss() }
+            .create()
+        binding.bCancel.setOnClickListener {
+            if (dialog.isShowing && binding.bCancel.isEnabled && !discardDialog.isShowing) {
+                discardDialog.show()
+            }
+        }
+        dialog.setOnDismissListener {
+            discardDialog.dismiss()
+            onDismiss()
+        }
+
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
+        return dialog
     }
 
     // ************************************************************

@@ -15,6 +15,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import kotlin.getValue
 import kotlin.text.ifEmpty
+import java.util.Locale
 
 class UpdateLimitationsFragmentChet : Fragment() {
     private lateinit var binding: FragmentUpdateLimitationsChetBinding
@@ -28,12 +29,13 @@ class UpdateLimitationsFragmentChet : Fragment() {
     ): View {
         binding = FragmentUpdateLimitationsChetBinding.inflate(inflater, container, false)
 
-        binding.edUpdateStartLimitationsChet.setText(args.itemLimitationsChet.startChet.toString())
-        binding.edUpdatePkStartLimitationsChet.setText(args.itemLimitationsChet.picketStartChet.toString())
-        binding.edUpdateFinishLimitationsChet.setText(args.itemLimitationsChet.finishChet.toString())
-        binding.edUpdatePkFinishLimitationsChet.setText(args.itemLimitationsChet.picketFinishChet.toString())
-        binding.edUpdateSpeedLimitationsChet.setText(args.itemLimitationsChet.speedChet.toString())
-        binding.editLimitationChetUpdateSwitch.setText(args.itemLimitationsChet.switchChetAdd.toString())
+        // Codex: используем цифровой формат маршрутных отметок.
+        binding.edUpdateStartLimitationsChet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsChet.startChet))
+        binding.edUpdatePkStartLimitationsChet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsChet.picketStartChet))
+        binding.edUpdateFinishLimitationsChet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsChet.finishChet))
+        binding.edUpdatePkFinishLimitationsChet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsChet.picketFinishChet))
+        binding.edUpdateSpeedLimitationsChet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsChet.speedChet))
+        binding.editLimitationChetUpdateSwitch.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsChet.switchChetAdd))
 
         switchCheck = binding.editLimitationChetUpdateSwitch.text.toString()
         Log.d("MyLog", "switchCheck: $switchCheck")

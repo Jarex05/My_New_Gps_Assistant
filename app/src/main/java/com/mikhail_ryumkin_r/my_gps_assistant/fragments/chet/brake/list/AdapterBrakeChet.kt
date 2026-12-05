@@ -12,6 +12,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemBrakeChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.ListItemBrakeChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import java.util.Locale
 
 @Suppress("DEPRECATION")
 class AdapterBrakeChet(listMain: ArrayList<ListItemBrakeChet>, listBrakeFragmentChet: ListBrakeFragmentChet) : RecyclerView.Adapter<AdapterBrakeChet.MyViewHolder>() {
@@ -24,8 +25,9 @@ class AdapterBrakeChet(listMain: ArrayList<ListItemBrakeChet>, listBrakeFragment
 
         @SuppressLint("UseKtx")
         fun setData(item: ListItemBrakeChet) = with(binding){
-            kmStartItemBrakeChet.text = item.startChet.toString()
-            pkStartItemBrakeChet.text = item.picketStartChet.toString()
+            // Codex: используем цифровой формат маршрутных отметок.
+            kmStartItemBrakeChet.text = String.format(Locale.ROOT, "%d", item.startChet)
+            pkStartItemBrakeChet.text = String.format(Locale.ROOT, "%d", item.picketStartChet)
             brakeCheckChetItem.text = item.fieldChetCustom
 
             if (brakeCheckChetItem.text == "Оживление тормозов") {

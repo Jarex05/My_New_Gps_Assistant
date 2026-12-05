@@ -10,6 +10,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemRedacktorNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.ListItemRedacktorNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.MyDbManagerRedacktor
+import java.util.Locale
 
 class AdapterRedacktorNechet(listMain: ArrayList<ListItemRedacktorNechet>, private var listRedacktorFragmentNechet: ListRedacktorFragmentNechet) : RecyclerView.Adapter<AdapterRedacktorNechet.MyViewHolder>() {
     private var listArray = listMain
@@ -18,8 +19,9 @@ class AdapterRedacktorNechet(listMain: ArrayList<ListItemRedacktorNechet>, priva
         private val binding = ItemRedacktorNechetBinding.bind(view)
 
         fun setData(item: ListItemRedacktorNechet) = with(binding){
-            kmItemRedacktorNechet.text = item.startNechet.toString()
-            pkItemRedacktorNechet.text = item.picketStartNechet.toString()
+            // Codex: используем цифровой формат маршрутных отметок.
+            kmItemRedacktorNechet.text = String.format(Locale.ROOT, "%d", item.startNechet)
+            pkItemRedacktorNechet.text = String.format(Locale.ROOT, "%d", item.picketStartNechet)
             minusItemRedactorNechet.text = item.minusNechet
             plusItemRedacktorNechet.text = item.plusNechet
 

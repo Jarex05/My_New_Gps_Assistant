@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.text.ifEmpty
+import java.util.Locale
 
 class UpdateBrakeFragmentNechet : Fragment() {
     private lateinit var binding: FragmentUpdateBrakeNechetBinding
@@ -43,8 +44,9 @@ class UpdateBrakeFragmentNechet : Fragment() {
     ): View {
         binding = FragmentUpdateBrakeNechetBinding.inflate(inflater, container, false)
 
-        binding.edUpdateStartBrakeNechet.setText(args.itemBrakeNechet.startNechet.toString())
-        binding.edUpdatePkStartBrakeNechet.setText(args.itemBrakeNechet.picketStartNechet.toString())
+        // Codex: используем цифровой формат маршрутных отметок.
+        binding.edUpdateStartBrakeNechet.setText(String.format(Locale.ROOT, "%d", args.itemBrakeNechet.startNechet))
+        binding.edUpdatePkStartBrakeNechet.setText(String.format(Locale.ROOT, "%d", args.itemBrakeNechet.picketStartNechet))
         binding.editBrakeNechetUpdate.setText(args.itemBrakeNechet.fieldNechetCustom)
 
         switchCheck = binding.editBrakeNechetUpdate.text.toString()

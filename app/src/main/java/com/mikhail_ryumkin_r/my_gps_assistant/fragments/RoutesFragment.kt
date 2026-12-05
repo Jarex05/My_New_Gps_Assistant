@@ -1,7 +1,5 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.fragments
 
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -13,19 +11,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.documentfile.provider.DocumentFile
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.mikhail_ryumkin_r.my_gps_assistant.MainApp
+import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentRoutesBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.TrackAdapter
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.TrackItemChet
 import com.mikhail_ryumkin_r.my_gps_assistant.mainViewModels.MainViewModel
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFileFormat
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.openFragment
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.io.FileInputStream
-import java.lang.Exception
-import kotlin.getValue
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.io.InputStreamReader
 
 class RoutesFragment : Fragment(), TrackAdapter.Listener {
 
@@ -33,7 +34,7 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
     private lateinit var adapter: TrackAdapter
     private var trackItem: TrackItemChet? = null
 
-    private val model: MainViewModel by activityViewModels{
+    private val model: MainViewModel by activityViewModels {
         MainViewModel.ViewModelFactory((requireContext().applicationContext as MainApp).database)
     }
 
@@ -45,96 +46,71 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
         return binding.root
     }
 
-    private fun readTrack(context: Context, uri: Uri): String {
-        val pdf = context.contentResolver.openFileDescriptor(uri, "r")!!
-        return  if (pdf.statSize.toInt() > 0){
-            val data = ByteArray(pdf.statSize.toInt())
-            val fd = pdf.fileDescriptor
-            val inputStream = FileInputStream(fd)
-            inputStream.read(data)
-            pdf.close()
-            String(data)
-        } else {
-            pdf.close()
-            "empty"
-        }
+    // Codex: читаем и проверяем файл до добавления маршрута в базу.
+    private val importChooser = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) importTrack(uri)
     }
 
-    private val directoryDownloadChooser = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        if (true) {
-            Log.d("MyLog", "Selected path: ${it.data?.data}")
-            it.data?.data?.let { uri ->
-                val trackString = readTrack(requireContext(), uri)
-                if (trackString.startsWith("gps_tracker#")) {
-                    CoroutineScope(Dispatchers.IO).launch {
-                        model.insertTrack(TrackItemChet(
-                            null,
-                            trackString.split("#")[1],
-                            trackString.split("#")[2],
-                            trackString.split("#")[3],
-                        ))
-                    }
-                } else {
-                    Toast.makeText(requireContext(), "Файл не поддерживается!", Toast.LENGTH_LONG).show()
+    private fun importTrack(uri: Uri) {
+        val context = requireContext().applicationContext
+        lifecycleScope.launch {
+            val result = try {
+                val track = withContext(Dispatchers.IO) {
+                    val stream = context.contentResolver.openInputStream(uri)
+                        ?: throw IOException("Файловый провайдер не открыл поток")
+                    InputStreamReader(stream, Charsets.UTF_8.newDecoder()).use(TrackFileFormat::read)
                 }
+                model.insertTrack(track)
+                R.string.track_import_success
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                R.string.track_import_invalid
+            } catch (e: Exception) {
+                Log.w("RoutesFragment", "Не удалось импортировать маршрут", e)
+                R.string.track_import_failed
             }
+            Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
         }
     }
 
-    private val directoryChooser = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        if (true) {
-//            it != null
-            Log.d("MyLog", "Selected path: ${it.data?.data}")
-            it.data?.data?.let { uri ->
-
-                trackItem?.let { item ->
-                    saveGpsTrackToFile(uri, item.title, item.distance, item.geoPoints)
-                }
-            }
-        }
+    // Codex: сохраняем в выбранную папку файл нового формата.
+    private val exportChooser = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val item = trackItem
+        trackItem = null
+        if (uri != null && item != null) exportTrack(uri, item)
     }
 
-    private fun saveGpsTrackToFile(
-        directoryUri: Uri?,
-        title: String,
-        distance: String,
-        content: String
-    ) {
-        try {
-            val resolver = requireActivity().contentResolver
-            val directory = DocumentFile.fromTreeUri(requireContext(), directoryUri!!)
-            if (directory != null && directory.isDirectory) {
-                val newFile = directory.createFile(
-                    "text/plan",
-                    "gps_name_$title.txt"
-                )
-                Log.d("MyLog", "File location path: ${newFile?.uri}")
-                if (newFile != null) {
+    private fun exportTrack(uri: Uri, track: TrackItemChet) {
+        val context = requireContext().applicationContext
+        lifecycleScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    val content = TrackFileFormat.encode(track)
+                    val directory = DocumentFile.fromTreeUri(context, uri)
+                        ?: throw IOException("Папка экспорта недоступна")
+                    val name = track.title.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_")
+                        .trim().take(100).ifBlank { "маршрут" }
+                    val file = directory.createFile("text/plain", "gps_name_$name.txt")
+                        ?: throw IOException("Не удалось создать файл маршрута")
                     try {
-                        val outputStream = resolver.openOutputStream(newFile.uri)
-                        if (outputStream != null) {
-                            outputStream.write(("gps_tracker#$title#$distance#$content").toByteArray())
-                            outputStream.close()
-                            Toast.makeText(requireContext(), "File saved!", Toast.LENGTH_SHORT).show()
-                        }
-                        //catch (e: java.lang.Exception)
+                        val stream = context.contentResolver.openOutputStream(file.uri)
+                            ?: throw IOException("Файловый провайдер не открыл поток записи")
+                        stream.bufferedWriter(Charsets.UTF_8).use { it.write(content) }
                     } catch (e: Exception) {
-                        e.printStackTrace()
+                        // Codex: при ошибке убираем только что созданный неполный файл.
+                        runCatching { file.delete() }
+                        throw e
                     }
-                } else {
-                    Log.e("FileCreator", "Failed to create the file!")
-                    Toast.makeText(requireContext(), "Failed to create the file!", Toast.LENGTH_SHORT).show()
                 }
-            } else {
-                Log.e("FileCreator", "Invalid directory URI or not a directory!")
-                Toast.makeText(requireContext(), "Invalid directory URI or not a directory!", Toast.LENGTH_SHORT).show()
+                R.string.track_export_success
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("RoutesFragment", "Не удалось экспортировать маршрут", e)
+                R.string.track_export_failed
             }
-        } catch (e: Exception) {
-            Toast.makeText(requireContext(), "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -142,40 +118,29 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
         super.onViewCreated(view, savedInstanceState)
         initRcView()
         getTracks()
-        init()
-    }
-
-    private fun init(){
         binding.idFileInOpen.setOnClickListener {
-            val i = Intent(Intent.ACTION_GET_CONTENT).apply {
-                type = "*/*"
-            }
-            directoryDownloadChooser.launch(Intent.createChooser(i, "Open with"))
+            importChooser.launch("*/*")
         }
     }
 
-    private fun getTracks(){
-        model.tracks.observe(viewLifecycleOwner){
+    private fun getTracks() {
+        model.tracks.observe(viewLifecycleOwner) {
             adapter.submitList(it)
             binding.tvEmpty.visibility = if (it.isEmpty()) View.VISIBLE else View.GONE
         }
     }
 
-    private fun initRcView() = with(binding){
+    private fun initRcView() = with(binding) {
         adapter = TrackAdapter(this@RoutesFragment)
         rcView.layoutManager = LinearLayoutManager(requireContext())
         rcView.adapter = adapter
     }
 
     override fun onClick(track: TrackItemChet, type: TrackAdapter.ClickType) {
-        when(type){
+        when (type) {
             TrackAdapter.ClickType.SAVE -> {
                 trackItem = track
-                val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                    flags = Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                }
-                directoryChooser.launch(i)
+                exportChooser.launch(null)
             }
             TrackAdapter.ClickType.DELETE -> model.deleteTrack(track)
             TrackAdapter.ClickType.OPEN -> {
