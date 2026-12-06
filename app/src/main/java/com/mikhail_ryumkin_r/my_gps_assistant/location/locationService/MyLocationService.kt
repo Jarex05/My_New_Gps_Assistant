@@ -69,6 +69,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
 import java.io.Serializable
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 
@@ -217,6 +218,7 @@ class MyLocationService : LifecycleService() {
     private var customFieldData = ArrayList<ListCustomField>()
     private var geoPointsTrack = arrayListOf<GeoPoint>()
     // Codex: Состояние позиции и ограничений меняется внутри обработчика GPS.
+    private val navigationSessionId = SystemClock.elapsedRealtimeNanos()
     private var activeLimitations = emptyList<ListOgrFakt1>()
     private val locationUpdates = Channel<Location>(Channel.UNLIMITED)
     private var locationUpdateJob: Job? = null
@@ -429,6 +431,7 @@ class MyLocationService : LifecycleService() {
         recoveringSession = intent == null
         if (!publishNavigationNotification()) return START_NOT_STICKY
         session.edit(commit = true) { putInt(SESSION_ROUTE, routeKey) }
+        activeNavigationSessionId = navigationSessionId
         isRunning = true
         loadRoute(routeId)
         gpsWatchdog = NavigationGpsWatchdog(SystemClock.elapsedRealtimeNanos())
@@ -510,7 +513,7 @@ class MyLocationService : LifecycleService() {
         lifecycleScope.launch {
             while (isActive) {
                 // Codex: готовые записи сохраняют прежнюю паузу и приоритет перед ожидающими длинными фразами.
-                select<Unit> {
+                select {
                     soundQueue.onReceive { playNavigationClip(it) }
                     legacyAdvanceQueue.onReceive { if (!detailedAdvanceEnabled) playNavigationClip(it) }
                     advanceQueue.onReceive { playAdvanceNotice(it) }
@@ -551,14 +554,14 @@ class MyLocationService : LifecycleService() {
             if (!speedSpoken) {
                 if (!voice.speak(parts.speed) { audioStarted = true }) return@async false
                 speedSpoken = true
-                // Codex: выдерживаем паузу после полного воспроизведения скорости.
-                delay(500)
+                // Codex: после объявления скорости выдерживаем паузу 500 мс.
+                delay(500.milliseconds)
             }
             if (!canPlayAdvance(notice)) return@async false
             voice.speak(parts.section) { audioStarted = true }
         }
         // Codex: после штатного сообщения продолжаем с места действия, если скорость уже прозвучала.
-        select<Unit> {
+        select {
             speech.onAwait { spoken ->
                 if (!spoken && !audioStarted && canPlayAdvance(notice)) {
                     Log.d(TAG, "Подробная речь не началась, используем короткое предупреждение")
@@ -577,8 +580,13 @@ class MyLocationService : LifecycleService() {
 
     private fun clearAdvanceSpeech() {
         advanceVoice?.stop()
-        while (advanceQueue.tryReceive().isSuccess) Unit
-        while (legacyAdvanceQueue.tryReceive().isSuccess) Unit
+        // Codex: извлекаем ожидающие сообщения без ожидания новых.
+        while (true) {
+            if (advanceQueue.tryReceive().isFailure) break
+        }
+        while (true) {
+            if (legacyAdvanceQueue.tryReceive().isFailure) break
+        }
     }
 
     private val locCallback = object : LocationCallback() {
@@ -663,7 +671,10 @@ class MyLocationService : LifecycleService() {
             recoveringSession = false
         } else if (status != NavigationGpsStatus.WAITING) {
             if (navigationSoundStream != 0) soundPoolTreck.stop(navigationSoundStream)
-            while (soundQueue.tryReceive().isSuccess) Unit
+            // Codex: убираем ожидающие записи, не дожидаясь новых.
+            while (true) {
+                if (soundQueue.tryReceive().isFailure) break
+            }
             clearAdvanceSpeech()
             if (!alarmRaisedForLoss) {
                 alarmRaisedForLoss = true
@@ -679,10 +690,10 @@ class MyLocationService : LifecycleService() {
 
     private suspend fun processLocationUpdates() {
         var receivedFirstFix = false
+        // Codex: используем одну GPS-точку для расчётов в обоих направлениях.
         for (currentLocation in locationUpdates) {
             // Codex: не рассчитываем предупреждения по просроченным точкам из очереди.
             if (!canProcess(currentLocation)) continue
-            val currentLocationNechet = currentLocation
             if (routeLoadJob?.isActive != true && receivedFirstFix) {
                 val oddDirection = SharedPref.getValue(baseContext) != 0
                 if (currentLocation.speed > 0.4 || isDebag){
@@ -741,14 +752,14 @@ class MyLocationService : LifecycleService() {
                         val myBrake1 = myBrake.toMutableSet()
                         val myPantograph1 = myPantograph.toMutableSet()
 
-                        var customField700ListSet = customField700List.toMutableSet()
-                        var brake500ListSet = brake500List.toMutableSet()
-                        var pantograph800ListSet = pantograph800List.toMutableSet()
-                        var myOgranichenieListSet = myOgranichenieList.toMutableSet()
-                        var myPrev400ListSet = myPrev400List.toMutableSet()
-                        var myLimitationListSet = myLimitationList.toMutableSet()
-                        var myBrakeListSet = myBrakeList.toMutableSet()
-                        var myPantographListSet = myPantographList.toMutableSet()
+                        val customField700ListSet = customField700List.toMutableSet()
+                        val brake500ListSet = brake500List.toMutableSet()
+                        val pantograph800ListSet = pantograph800List.toMutableSet()
+                        val myOgranichenieListSet = myOgranichenieList.toMutableSet()
+                        val myPrev400ListSet = myPrev400List.toMutableSet()
+                        val myLimitationListSet = myLimitationList.toMutableSet()
+                        val myBrakeListSet = myBrakeList.toMutableSet()
+                        val myPantographListSet = myPantographList.toMutableSet()
 
                         customField700List = customField700ListSet.toMutableList()
                         brake500List = brake500ListSet.toMutableList()
@@ -835,7 +846,8 @@ class MyLocationService : LifecycleService() {
                                                             }
 
                                                             if (foundListName != null) {
-                                                                for ((key, value) in listsMap) {
+                                                                // Codex: для выбора найденного списка нужен только его ключ.
+                                                                for (key in listsMap.keys) {
                                                                     if (key == foundListName) {
                                                                         Log.d("MyLog100", "foundListName => $foundListName")
                                                                         when (foundListName) {
@@ -1163,16 +1175,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 15){
                                 val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocationNechet.speed * 3.6 >= 14 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 15 && isOgr15){
+                                if (currentLocation.speed * 3.6 >= 14 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 15 && isOgr15){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 15
-                                        val myOgr = faktStartKmNechet - 200
+                                        val myOgr = faktStartKmNechet - 100
                                         Log.d("MyLog1", "myOgr = $myOgr")
                                         myOgranichenie.add(myOgr)
                                     }
                                     isOgr15 = false
-                                } else if (currentLocationNechet.speed * 3.6 <= 12 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 15) {
+                                } else if (currentLocation.speed * 3.6 <= 12 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 15) {
                                     isOgr15 = true
                                 }
                             }
@@ -1182,13 +1194,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
-                                var deleteText15 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText15 = km
-
-                                    if (deleteText15 != currentZoneId15) {
-                                        currentZoneId15 = deleteText15
+                                    if (km != currentZoneId15) {
+                                        currentZoneId15 = km
                                     }
                                 }
                             }
@@ -1197,16 +1205,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 25){
                                 val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocationNechet.speed * 3.6 >= 24 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 25 && isOgr25){
+                                if (currentLocation.speed * 3.6 >= 24 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 25 && isOgr25){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 25
-                                        val myOgr = faktStartKmNechet - 200
+                                        val myOgr = faktStartKmNechet - 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr25 = false
-                                } else if (currentLocationNechet.speed * 3.6 <= 22 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 25) {
+                                } else if (currentLocation.speed * 3.6 <= 22 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 25) {
                                     isOgr25 = true
                                 }
                             }
@@ -1216,13 +1224,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
-                                var deleteText25 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText25 = km
-
-                                    if (deleteText25 != currentZoneId25) {
-                                        currentZoneId25 = deleteText25
+                                    if (km != currentZoneId25) {
+                                        currentZoneId25 = km
                                     }
                                 }
                             }
@@ -1231,16 +1235,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 40){
                                 val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocationNechet.speed * 3.6 >= 39 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 40 && isOgr40){
+                                if (currentLocation.speed * 3.6 >= 39 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 40 && isOgr40){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 40
-                                        val myOgr = faktStartKmNechet - 200
+                                        val myOgr = faktStartKmNechet - 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr40 = false
-                                } else if (currentLocationNechet.speed * 3.6 <= 37 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 40) {
+                                } else if (currentLocation.speed * 3.6 <= 37 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 40) {
                                     isOgr40 = true
                                 }
                             }
@@ -1250,13 +1254,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
-                                var deleteText40 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText40 = km
-
-                                    if (deleteText40 != currentZoneId40) {
-                                        currentZoneId40 = deleteText40
+                                    if (km != currentZoneId40) {
+                                        currentZoneId40 = km
                                     }
                                 }
                             }
@@ -1265,16 +1265,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 50){
                                 val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocationNechet.speed * 3.6 >= 49 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 50 && isOgr50){
+                                if (currentLocation.speed * 3.6 >= 49 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 50 && isOgr50){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 50
-                                        val myOgr = faktStartKmNechet - 200
+                                        val myOgr = faktStartKmNechet - 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr50 = false
-                                } else if (currentLocationNechet.speed * 3.6 <= 47 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 50) {
+                                } else if (currentLocation.speed * 3.6 <= 47 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 50) {
                                     isOgr50 = true
                                 }
                             }
@@ -1284,13 +1284,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
-                                var deleteText50 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText50 = km
-
-                                    if (deleteText50 != currentZoneId50) {
-                                        currentZoneId50 = deleteText50
+                                    if (km != currentZoneId50) {
+                                        currentZoneId50 = km
                                     }
                                 }
                             }
@@ -1299,16 +1295,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 55){
                                 val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocationNechet.speed * 3.6 >= 54 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 55 && isOgr55){
+                                if (currentLocation.speed * 3.6 >= 54 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 55 && isOgr55){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 55
-                                        val myOgr = faktStartKmNechet - 200
+                                        val myOgr = faktStartKmNechet - 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr55 = false
-                                } else if (currentLocationNechet.speed * 3.6 <= 52 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 55) {
+                                } else if (currentLocation.speed * 3.6 <= 52 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 55) {
                                     isOgr55 = true
                                 }
                             }
@@ -1318,13 +1314,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
-                                var deleteText55 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText55 = km
-
-                                    if (deleteText55 != currentZoneId55) {
-                                        currentZoneId55 = deleteText55
+                                    if (km != currentZoneId55) {
+                                        currentZoneId55 = km
                                     }
                                 }
                             }
@@ -1333,16 +1325,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 60){
                                 val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocationNechet.speed * 3.6 >= 59 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 60 && isOgr60){
+                                if (currentLocation.speed * 3.6 >= 59 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 60 && isOgr60){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 60
-                                        val myOgr = faktStartKmNechet - 200
+                                        val myOgr = faktStartKmNechet - 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr60 = false
-                                } else if (currentLocationNechet.speed * 3.6 <= 57 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 60) {
+                                } else if (currentLocation.speed * 3.6 <= 57 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 60) {
                                     isOgr60 = true
                                 }
                             }
@@ -1352,13 +1344,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
-                                var deleteText60 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText60 = km
-
-                                    if (deleteText60 != currentZoneId60) {
-                                        currentZoneId60 = deleteText60
+                                    if (km != currentZoneId60) {
+                                        currentZoneId60 = km
                                     }
                                 }
                             }
@@ -1367,16 +1355,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 65){
                                 val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocationNechet.speed * 3.6 >= 64 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 65 && isOgr65){
+                                if (currentLocation.speed * 3.6 >= 64 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 65 && isOgr65){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 65
-                                        val myOgr = faktStartKmNechet - 200
+                                        val myOgr = faktStartKmNechet - 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr65 = false
-                                } else if (currentLocationNechet.speed * 3.6 <= 62 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 65) {
+                                } else if (currentLocation.speed * 3.6 <= 62 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 65) {
                                     isOgr65 = true
                                 }
                             }
@@ -1386,13 +1374,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
-                                var deleteText65 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText65 = km
-
-                                    if (deleteText65 != currentZoneId65) {
-                                        currentZoneId65 = deleteText65
+                                    if (km != currentZoneId65) {
+                                        currentZoneId65 = km
                                     }
                                 }
                             }
@@ -1401,16 +1385,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 70){
                                 val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocationNechet.speed * 3.6 >= 69 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 70 && isOgr70){
+                                if (currentLocation.speed * 3.6 >= 69 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 70 && isOgr70){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 70
-                                        val myOgr = faktStartKmNechet - 200
+                                        val myOgr = faktStartKmNechet - 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr70 = false
-                                } else if (currentLocationNechet.speed * 3.6 <= 67 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 70) {
+                                } else if (currentLocation.speed * 3.6 <= 67 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 70) {
                                     isOgr70 = true
                                 }
                             }
@@ -1420,13 +1404,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
-                                var deleteText70 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText70 = km
-
-                                    if (deleteText70 != currentZoneId70) {
-                                        currentZoneId70 = deleteText70
+                                    if (km != currentZoneId70) {
+                                        currentZoneId70 = km
                                     }
                                 }
                             }
@@ -1435,16 +1415,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 75){
                                 val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocationNechet.speed * 3.6 >= 74 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 75 && isOgr75){
+                                if (currentLocation.speed * 3.6 >= 74 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 75 && isOgr75){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 75
-                                        val myOgr = faktStartKmNechet - 200
+                                        val myOgr = faktStartKmNechet - 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr75 = false
-                                } else if (currentLocationNechet.speed * 3.6 <= 72 && distance <= faktNachKmNechet && distance >= faktNachKmNechet - sumDistance && item.speedNechet == 75) {
+                                } else if (currentLocation.speed * 3.6 <= 72 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 75) {
                                     isOgr75 = true
                                 }
                             }
@@ -1454,13 +1434,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
-                                var deleteText75 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText75 = km
-
-                                    if (deleteText75 != currentZoneId75) {
-                                        currentZoneId75 = deleteText75
+                                    if (km != currentZoneId75) {
+                                        currentZoneId75 = km
                                     }
                                 }
                             }
@@ -1471,81 +1447,81 @@ class MyLocationService : LifecycleService() {
 
                             // Предупреждение о превышении за 400 метров до предупреждения
 
-                            if (currentLocationNechet.speed * 3.6 >= 15 && distance <= faktNachKmNechet + 700 && distance >= faktNachKmNechet + 602 && item.speedNechet == 15 && isLimitations400m15){
+                            if (currentLocation.speed * 3.6 >= 15 && distance <= faktNachKmNechet + 500 && distance >= faktNachKmNechet + 402 && item.speedNechet == 15 && isLimitations400m15){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmNechet - 200
+                                val myPrev = faktStartKmNechet - 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m15 = !isLimitations400m15
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocationNechet.speed * 3.6 >= 25 && distance <= faktNachKmNechet + 700 && distance >= faktNachKmNechet + 602 && item.speedNechet == 25 && isLimitations400m25){
+                            if (currentLocation.speed * 3.6 >= 25 && distance <= faktNachKmNechet + 500 && distance >= faktNachKmNechet + 402 && item.speedNechet == 25 && isLimitations400m25){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmNechet - 200
+                                val myPrev = faktStartKmNechet - 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m25 = !isLimitations400m25
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocationNechet.speed * 3.6 >= 40 && distance <= faktNachKmNechet + 700 && distance >= faktNachKmNechet + 602 && item.speedNechet == 40 && isLimitations400m40){
+                            if (currentLocation.speed * 3.6 >= 40 && distance <= faktNachKmNechet + 500 && distance >= faktNachKmNechet + 402 && item.speedNechet == 40 && isLimitations400m40){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmNechet - 200
+                                val myPrev = faktStartKmNechet - 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m40 = !isLimitations400m40
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocationNechet.speed * 3.6 >= 50 && distance <= faktNachKmNechet + 700 && distance >= faktNachKmNechet + 602 && item.speedNechet == 50 && isLimitations400m50){
+                            if (currentLocation.speed * 3.6 >= 50 && distance <= faktNachKmNechet + 500 && distance >= faktNachKmNechet + 402 && item.speedNechet == 50 && isLimitations400m50){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmNechet - 200
+                                val myPrev = faktStartKmNechet - 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m50 = !isLimitations400m50
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocationNechet.speed * 3.6 >= 55 && distance <= faktNachKmNechet + 700 && distance >= faktNachKmNechet + 602 && item.speedNechet == 55 && isLimitations400m55){
+                            if (currentLocation.speed * 3.6 >= 55 && distance <= faktNachKmNechet + 500 && distance >= faktNachKmNechet + 402 && item.speedNechet == 55 && isLimitations400m55){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmNechet - 200
+                                val myPrev = faktStartKmNechet - 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m55 = !isLimitations400m55
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocationNechet.speed * 3.6 >= 60 && distance <= faktNachKmNechet + 700 && distance >= faktNachKmNechet + 602 && item.speedNechet == 60 && isLimitations400m60){
+                            if (currentLocation.speed * 3.6 >= 60 && distance <= faktNachKmNechet + 500 && distance >= faktNachKmNechet + 402 && item.speedNechet == 60 && isLimitations400m60){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmNechet - 200
+                                val myPrev = faktStartKmNechet - 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m60 = !isLimitations400m60
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocationNechet.speed * 3.6 >= 65 && distance <= faktNachKmNechet + 700 && distance >= faktNachKmNechet + 602 && item.speedNechet == 65 && isLimitations400m65){
+                            if (currentLocation.speed * 3.6 >= 65 && distance <= faktNachKmNechet + 500 && distance >= faktNachKmNechet + 402 && item.speedNechet == 65 && isLimitations400m65){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmNechet - 200
+                                val myPrev = faktStartKmNechet - 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m65 = !isLimitations400m65
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocationNechet.speed * 3.6 >= 70 && distance <= faktNachKmNechet + 700 && distance >= faktNachKmNechet + 602 && item.speedNechet == 70 && isLimitations400m70){
+                            if (currentLocation.speed * 3.6 >= 70 && distance <= faktNachKmNechet + 500 && distance >= faktNachKmNechet + 402 && item.speedNechet == 70 && isLimitations400m70){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmNechet - 200
+                                val myPrev = faktStartKmNechet - 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m70 = !isLimitations400m70
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocationNechet.speed * 3.6 >= 75 && distance <= faktNachKmNechet + 700 && distance >= faktNachKmNechet + 602 && item.speedNechet == 75 && isLimitations400m75){
+                            if (currentLocation.speed * 3.6 >= 75 && distance <= faktNachKmNechet + 500 && distance >= faktNachKmNechet + 402 && item.speedNechet == 75 && isLimitations400m75){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmNechet - 200
+                                val myPrev = faktStartKmNechet - 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m75 = !isLimitations400m75
                             }
@@ -1642,14 +1618,14 @@ class MyLocationService : LifecycleService() {
                         val myBrake1 = myBrake.toMutableSet().sorted()
                         val myPantograph1 = myPantograph.toMutableSet().sorted()
 
-                        var customField700ListSet = customField700List.toMutableSet()
-                        var brake500ListSet = brake500List.toMutableSet()
-                        var pantograph800ListSet = pantograph800List.toMutableSet()
-                        var myOgranichenieListSet = myOgranichenieList.toMutableSet()
-                        var myPrev400ListSet = myPrev400List.toMutableSet()
-                        var myLimitationListSet = myLimitationList.toMutableSet()
-                        var myBrakeListSet = myBrakeList.toMutableSet()
-                        var myPantographListSet = myPantographList.toMutableSet()
+                        val customField700ListSet = customField700List.toMutableSet()
+                        val brake500ListSet = brake500List.toMutableSet()
+                        val pantograph800ListSet = pantograph800List.toMutableSet()
+                        val myOgranichenieListSet = myOgranichenieList.toMutableSet()
+                        val myPrev400ListSet = myPrev400List.toMutableSet()
+                        val myLimitationListSet = myLimitationList.toMutableSet()
+                        val myBrakeListSet = myBrakeList.toMutableSet()
+                        val myPantographListSet = myPantographList.toMutableSet()
 
                         customField700List = customField700ListSet.toMutableList()
                         brake500List = brake500ListSet.toMutableList()
@@ -1736,7 +1712,8 @@ class MyLocationService : LifecycleService() {
                                                             }
 
                                                             if (foundListName != null) {
-                                                                for ((key, value) in listsMap) {
+                                                                // Codex: для выбора найденного списка нужен только его ключ.
+                                                                for (key in listsMap.keys) {
                                                                     if (key == foundListName) {
                                                                         Log.d("MyLog100", "foundListName => $foundListName")
                                                                         when (foundListName) {
@@ -2069,16 +2046,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 15){
                                 val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 14 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 15 && isOgr15){
+                                if (currentLocation.speed * 3.6 >= 14 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 15 && isOgr15){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 15
-                                        val myOgr = faktStartKmChet + 200
+                                        val myOgr = faktStartKmChet + 100
                                         Log.d("MyLog1", "myOgr = $myOgr")
                                         myOgranichenie.add(myOgr)
                                     }
                                     isOgr15 = false
-                                } else if (currentLocation.speed * 3.6 <= 12 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 15) {
+                                } else if (currentLocation.speed * 3.6 <= 12 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 15) {
                                     isOgr15 = true
                                 }
                             }
@@ -2088,13 +2065,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
-                                var deleteText15 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText15 = km
-
-                                    if (deleteText15 != currentZoneId15) {
-                                        currentZoneId15 = deleteText15
+                                    if (km != currentZoneId15) {
+                                        currentZoneId15 = km
                                     }
                                 }
                             }
@@ -2103,16 +2076,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 25){
                                 val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 24 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 25 && isOgr25){
+                                if (currentLocation.speed * 3.6 >= 24 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 25 && isOgr25){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 25
-                                        val myOgr = faktStartKmChet + 200
+                                        val myOgr = faktStartKmChet + 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr25 = false
-                                } else if (currentLocation.speed * 3.6 <= 22 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 25) {
+                                } else if (currentLocation.speed * 3.6 <= 22 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 25) {
                                     isOgr25 = true
                                 }
                             }
@@ -2122,13 +2095,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
-                                var deleteText25 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText25 = km
-
-                                    if (deleteText25 != currentZoneId25) {
-                                        currentZoneId25 = deleteText25
+                                    if (km != currentZoneId25) {
+                                        currentZoneId25 = km
                                     }
                                 }
                             }
@@ -2137,16 +2106,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 40){
                                 val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 39 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 40 && isOgr40){
+                                if (currentLocation.speed * 3.6 >= 39 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 40 && isOgr40){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 40
-                                        val myOgr = faktStartKmChet + 200
+                                        val myOgr = faktStartKmChet + 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr40 = false
-                                } else if (currentLocation.speed * 3.6 <= 37 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 40) {
+                                } else if (currentLocation.speed * 3.6 <= 37 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 40) {
                                     isOgr40 = true
                                 }
                             }
@@ -2156,13 +2125,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
-                                var deleteText40 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText40 = km
-
-                                    if (deleteText40 != currentZoneId40) {
-                                        currentZoneId40 = deleteText40
+                                    if (km != currentZoneId40) {
+                                        currentZoneId40 = km
                                     }
                                 }
                             }
@@ -2171,16 +2136,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 50){
                                 val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 49 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 50 && isOgr50){
+                                if (currentLocation.speed * 3.6 >= 49 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 50 && isOgr50){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 50
-                                        val myOgr = faktStartKmChet + 200
+                                        val myOgr = faktStartKmChet + 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr50 = false
-                                } else if (currentLocation.speed * 3.6 <= 47 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 50) {
+                                } else if (currentLocation.speed * 3.6 <= 47 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 50) {
                                     isOgr50 = true
                                 }
                             }
@@ -2190,13 +2155,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
-                                var deleteText50 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText50 = km
-
-                                    if (deleteText50 != currentZoneId50) {
-                                        currentZoneId50 = deleteText50
+                                    if (km != currentZoneId50) {
+                                        currentZoneId50 = km
                                     }
                                 }
                             }
@@ -2205,16 +2166,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 55){
                                 val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 54 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 55 && isOgr55){
+                                if (currentLocation.speed * 3.6 >= 54 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 55 && isOgr55){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 55
-                                        val myOgr = faktStartKmChet + 200
+                                        val myOgr = faktStartKmChet + 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr55 = false
-                                } else if (currentLocation.speed * 3.6 <= 52 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 55) {
+                                } else if (currentLocation.speed * 3.6 <= 52 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 55) {
                                     isOgr55 = true
                                 }
                             }
@@ -2224,13 +2185,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
-                                var deleteText55 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText55 = km
-
-                                    if (deleteText55 != currentZoneId55) {
-                                        currentZoneId55 = deleteText55
+                                    if (km != currentZoneId55) {
+                                        currentZoneId55 = km
                                     }
                                 }
                             }
@@ -2239,16 +2196,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 60){
                                 val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 59 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 60 && isOgr60){
+                                if (currentLocation.speed * 3.6 >= 59 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 60 && isOgr60){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 60
-                                        val myOgr = faktStartKmChet + 200
+                                        val myOgr = faktStartKmChet + 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr60 = false
-                                } else if (currentLocation.speed * 3.6 <= 57 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 60) {
+                                } else if (currentLocation.speed * 3.6 <= 57 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 60) {
                                     isOgr60 = true
                                 }
                             }
@@ -2258,13 +2215,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
-                                var deleteText60 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText60 = km
-
-                                    if (deleteText60 != currentZoneId60) {
-                                        currentZoneId60 = deleteText60
+                                    if (km != currentZoneId60) {
+                                        currentZoneId60 = km
                                     }
                                 }
                             }
@@ -2273,16 +2226,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 65){
                                 val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 64 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 65 && isOgr65){
+                                if (currentLocation.speed * 3.6 >= 64 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 65 && isOgr65){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 65
-                                        val myOgr = faktStartKmChet + 200
+                                        val myOgr = faktStartKmChet + 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr65 = false
-                                } else if (currentLocation.speed * 3.6 <= 62 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 65) {
+                                } else if (currentLocation.speed * 3.6 <= 62 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 65) {
                                     isOgr65 = true
                                 }
                             }
@@ -2292,13 +2245,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
-                                var deleteText65 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText65 = km
-
-                                    if (deleteText65 != currentZoneId65) {
-                                        currentZoneId65 = deleteText65
+                                    if (km != currentZoneId65) {
+                                        currentZoneId65 = km
                                     }
                                 }
                             }
@@ -2307,16 +2256,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 70){
                                 val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 69 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 70 && isOgr70){
+                                if (currentLocation.speed * 3.6 >= 69 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 70 && isOgr70){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 70
-                                        val myOgr = faktStartKmChet + 200
+                                        val myOgr = faktStartKmChet + 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr70 = false
-                                } else if (currentLocation.speed * 3.6 <= 67 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 70) {
+                                } else if (currentLocation.speed * 3.6 <= 67 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 70) {
                                     isOgr70 = true
                                 }
                             }
@@ -2326,13 +2275,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
-                                var deleteText70 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText70 = km
-
-                                    if (deleteText70 != currentZoneId70) {
-                                        currentZoneId70 = deleteText70
+                                    if (km != currentZoneId70) {
+                                        currentZoneId70 = km
                                     }
                                 }
                             }
@@ -2341,16 +2286,16 @@ class MyLocationService : LifecycleService() {
 
                             if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 75){
                                 val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 74 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 75 && isOgr75){
+                                if (currentLocation.speed * 3.6 >= 74 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 75 && isOgr75){
                                     if (isOgranichenie == 0) {
                                         myOgranichenie.clear()
                                         isOgranichenie = 75
-                                        val myOgr = faktStartKmChet + 200
+                                        val myOgr = faktStartKmChet + 100
                                         myOgranichenie.add(myOgr)
                                     }
 
                                     isOgr75 = false
-                                } else if (currentLocation.speed * 3.6 <= 72 && distance >= faktNachKmChet && distance <= faktNachKmChet + sumDistance && item.speedChet == 75) {
+                                } else if (currentLocation.speed * 3.6 <= 72 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 75) {
                                     isOgr75 = true
                                 }
                             }
@@ -2360,13 +2305,9 @@ class MyLocationService : LifecycleService() {
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
-                                var deleteText75 = 0
-
                                 for (km in myEndLimitationSound) {
-                                    deleteText75 = km
-
-                                    if (deleteText75 != currentZoneId75) {
-                                        currentZoneId75 = deleteText75
+                                    if (km != currentZoneId75) {
+                                        currentZoneId75 = km
                                     }
                                 }
                             }
@@ -2377,81 +2318,81 @@ class MyLocationService : LifecycleService() {
 
                             // Предупреждение о превышении за 400 метров до предупреждения
 
-                            if (currentLocation.speed * 3.6 >= 15 && distance >= faktNachKmChet - 700 && distance <= faktNachKmChet - 602 && item.speedChet == 15 && isLimitations400m15){
+                            if (currentLocation.speed * 3.6 >= 15 && distance >= faktNachKmChet - 500 && distance <= faktNachKmChet - 402 && item.speedChet == 15 && isLimitations400m15){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmChet + 200
+                                val myPrev = faktStartKmChet + 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m15 = !isLimitations400m15
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocation.speed * 3.6 >= 25 && distance >= faktNachKmChet - 700 && distance <= faktNachKmChet - 602 && item.speedChet == 25 && isLimitations400m25){
+                            if (currentLocation.speed * 3.6 >= 25 && distance >= faktNachKmChet - 500 && distance <= faktNachKmChet - 402 && item.speedChet == 25 && isLimitations400m25){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmChet + 200
+                                val myPrev = faktStartKmChet + 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m25 = !isLimitations400m25
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocation.speed * 3.6 >= 40 && distance >= faktNachKmChet - 700 && distance <= faktNachKmChet - 602 && item.speedChet == 40 && isLimitations400m40){
+                            if (currentLocation.speed * 3.6 >= 40 && distance >= faktNachKmChet - 500 && distance <= faktNachKmChet - 402 && item.speedChet == 40 && isLimitations400m40){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmChet + 200
+                                val myPrev = faktStartKmChet + 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m40 = !isLimitations400m40
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocation.speed * 3.6 >= 50 && distance >= faktNachKmChet - 700 && distance <= faktNachKmChet - 602 && item.speedChet == 50 && isLimitations400m50){
+                            if (currentLocation.speed * 3.6 >= 50 && distance >= faktNachKmChet - 500 && distance <= faktNachKmChet - 402 && item.speedChet == 50 && isLimitations400m50){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmChet + 200
+                                val myPrev = faktStartKmChet + 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m50 = !isLimitations400m50
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocation.speed * 3.6 >= 55 && distance >= faktNachKmChet - 700 && distance <= faktNachKmChet - 602 && item.speedChet == 55 && isLimitations400m55){
+                            if (currentLocation.speed * 3.6 >= 55 && distance >= faktNachKmChet - 500 && distance <= faktNachKmChet - 402 && item.speedChet == 55 && isLimitations400m55){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmChet + 200
+                                val myPrev = faktStartKmChet + 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m55 = !isLimitations400m55
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocation.speed * 3.6 >= 60 && distance >= faktNachKmChet - 700 && distance <= faktNachKmChet - 602 && item.speedChet == 60 && isLimitations400m60){
+                            if (currentLocation.speed * 3.6 >= 60 && distance >= faktNachKmChet - 500 && distance <= faktNachKmChet - 402 && item.speedChet == 60 && isLimitations400m60){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmChet + 200
+                                val myPrev = faktStartKmChet + 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m60 = !isLimitations400m60
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocation.speed * 3.6 >= 65 && distance >= faktNachKmChet - 700 && distance <= faktNachKmChet - 602 && item.speedChet == 65 && isLimitations400m65){
+                            if (currentLocation.speed * 3.6 >= 65 && distance >= faktNachKmChet - 500 && distance <= faktNachKmChet - 402 && item.speedChet == 65 && isLimitations400m65){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmChet + 200
+                                val myPrev = faktStartKmChet + 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m65 = !isLimitations400m65
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocation.speed * 3.6 >= 70 && distance >= faktNachKmChet - 700 && distance <= faktNachKmChet - 602 && item.speedChet == 70 && isLimitations400m70){
+                            if (currentLocation.speed * 3.6 >= 70 && distance >= faktNachKmChet - 500 && distance <= faktNachKmChet - 402 && item.speedChet == 70 && isLimitations400m70){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmChet + 200
+                                val myPrev = faktStartKmChet + 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m70 = !isLimitations400m70
                             }
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (currentLocation.speed * 3.6 >= 75 && distance >= faktNachKmChet - 700 && distance <= faktNachKmChet - 602 && item.speedChet == 75 && isLimitations400m75){
+                            if (currentLocation.speed * 3.6 >= 75 && distance >= faktNachKmChet - 500 && distance <= faktNachKmChet - 402 && item.speedChet == 75 && isLimitations400m75){
                                 myPrev400.clear()
-                                val myPrev = faktStartKmChet + 200
+                                val myPrev = faktStartKmChet + 100
                                 myPrev400.add(myPrev)
                                 isLimitations400m75 = !isLimitations400m75
                             }
@@ -2573,7 +2514,8 @@ class MyLocationService : LifecycleService() {
                     pkDistance,
                     geoPointsTrack,
                     activeLimitationsSnapshot.toMutableList(),
-                    tvKmPkList
+                    tvKmPkList,
+                    navigationSessionId
                 )
                 Log.d("MyLog156", "Сервис отправляет размер списка: ${activeLimitationsSnapshot.size}")
                 sendLocData(locModel)
@@ -2644,6 +2586,7 @@ class MyLocationService : LifecycleService() {
     }
 
     private fun sendLocData(locModel: LocationModel){
+        if (!isCurrentNavigationUpdate(locModel)) return
         val i = Intent(LOC_MODEL_INTENT)
         i.putExtra(LOC_MODEL_INTENT, locModel)
         LocalBroadcastManager.getInstance(applicationContext).sendBroadcast(i)
@@ -43334,62 +43277,61 @@ class MyLocationService : LifecycleService() {
                 Log.d("MyLog152", "customSound = $customField2")
             }
         }
-        var soundId = 0
 
         when (customField2) {
             "Нейтральная вставка" -> {
 
                 Log.d("MyLog24", "playSound = Нейтральная вставка")
 
-                soundId = trackSoundsMap[1]!!
+                val soundId = trackSoundsMap[1]!!
                 soundQueue.trySend(soundId)
 
             }
             "Посадка бригады" -> {
 
                 Log.d("MyLog24", "playSound = Посадка бригады")
-                soundId = trackSoundsMap[2]!!
+                val soundId = trackSoundsMap[2]!!
                 soundQueue.trySend(soundId)
 
             }
             "Высадка бригады" -> {
 
                 Log.d("MyLog24", "playSound = Высадка бригады")
-                soundId = trackSoundsMap[3]!!
+                val soundId = trackSoundsMap[3]!!
                 soundQueue.trySend(soundId)
 
             }
             "Включите саут" -> {
 
                 Log.d("MyLog24", "playSound = Включите саут")
-                soundId = trackSoundsMap[4]!!
+                val soundId = trackSoundsMap[4]!!
                 soundQueue.trySend(soundId)
 
             }
             "Выключите саут" -> {
 
                 Log.d("MyLog24", "playSound = Выключите саут")
-                soundId = trackSoundsMap[5]!!
+                val soundId = trackSoundsMap[5]!!
                 soundQueue.trySend(soundId)
 
             }
             "Впереди блокпост" -> {
 
                 Log.d("MyLog24", "playSound = Впереди блокпост")
-                soundId = trackSoundsMap[6]!!
+                val soundId = trackSoundsMap[6]!!
                 soundQueue.trySend(soundId)
 
             }
             "Правильность пути" -> {
 
                 Log.d("MyLog24", "playSound = Правильность пути")
-                soundId = trackSoundsMap[7]!!
+                val soundId = trackSoundsMap[7]!!
                 soundQueue.trySend(soundId)
             }
             "Переезд" -> {
 
                 Log.d("MyLog24", "playSound = Переезд")
-                soundId = trackSoundsMap[8]!!
+                val soundId = trackSoundsMap[8]!!
                 soundQueue.trySend(soundId)
             }
         }
@@ -43489,13 +43431,9 @@ class MyLocationService : LifecycleService() {
 
     private fun checkVehiclePosition() {
 
-        var calculatedZoneId = 0
-
         for (km in myEndLimitationSound) {
-            calculatedZoneId = km
-
-            if (calculatedZoneId != currentZoneSound) {
-                currentZoneSound = calculatedZoneId
+            if (km != currentZoneSound) {
+                currentZoneSound = km
                 checkVehiclePosition()
                 isEnd = true
             }
@@ -43540,6 +43478,7 @@ class MyLocationService : LifecycleService() {
         val interrupted = isRunning && navigationSession(this).contains(SESSION_ROUTE)
         stopNavigationAlarm()
         isRunning = false
+        if (activeNavigationSessionId == navigationSessionId) activeNavigationSessionId = null
         gpsWatchdogJob?.cancel()
         navigationWakeLock?.takeIf { it.isHeld }?.release()
         navigationWakeLock = null
@@ -43583,11 +43522,19 @@ class MyLocationService : LifecycleService() {
         private const val WAKE_LOCK_RENEWAL_NANOS = 60_000_000_000L
         private const val LOCATION_RETRY_NANOS = 10_000_000_000L
 
+        // Codex: состояние сессии хранится в закрытых настройках приложения.
         private fun navigationSession(context: Context): SharedPreferences =
-            context.getSharedPreferences("navigation_session", Context.MODE_PRIVATE)
+            context.getSharedPreferences("navigation_session", MODE_PRIVATE)
 
-        // Codex: явный Стоп закрывает сессию до остановки сервиса Android.
+        // Codex: пакеты предыдущего запуска не должны возвращать старые предупреждения.
+        private var activeNavigationSessionId: Long? = null
+
+        internal fun isCurrentNavigationUpdate(location: LocationModel): Boolean =
+            activeNavigationSessionId == location.navigationSessionId
+
+        // Codex: явный стоп закрывает сессию до остановки сервиса Android.
         internal fun stopNavigation(context: Context) {
+            activeNavigationSessionId = null
             navigationSession(context).edit(commit = true) { remove(SESSION_ROUTE) }
             context.stopService(Intent(context, MyLocationService::class.java))
         }

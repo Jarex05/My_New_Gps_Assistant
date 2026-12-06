@@ -177,7 +177,9 @@
     <string name="track_discard_keep">Вернуться</string>
     <string name="track_discard_confirm">Не сохранять</string>
     <!-- Codex: декоративный разделитель без переводимого текста. -->
-    <string name="settings_divider" translatable="false">---------------------------------------</string>
+    <string name="settings_km_hint">Километр</string>
+    <string name="settings_train_length_hint">Условная длина</string>
+    <string name="settings_save">Сохранить</string>
     <!-- Codex: подписи списка действующих и предстоящих ограничений. -->
     <string name="home_no_active_limitations">Ограничений нет</string>
     <string name="home_limitation_speed">%1$d</string>
@@ -195,5 +197,13 @@
     <!-- Codex: состояние подготовки приложения и повтор открытия баз. -->
     <string name="startup_preparing">Подготовка приложения…</string>
     <string name="startup_failed">Не удалось открыть данные приложения</string>
+    <string name="startup_routes_failed">Не удалось открыть базу маршрутов</string>
+    <string name="startup_warnings_failed">Не удалось открыть базу предупреждений</string>
+    <string name="startup_diagnostic">%1$s %2$s</string>
+    <string name="settings_warning_colors">Цвет предупреждений</string>
+    <string name="settings_brake_colors">Цвет торможений</string>
+    <string name="settings_permanent_short">Постоянные</string>
+    <string name="settings_temporary_short">Временные</string>
     <string name="startup_retry">Повторить</string>
+    <string name="startup_continue">Открыть главный экран</string>
 </resources>

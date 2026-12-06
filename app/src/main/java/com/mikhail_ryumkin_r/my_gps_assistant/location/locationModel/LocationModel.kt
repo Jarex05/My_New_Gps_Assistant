@@ -11,5 +11,6 @@ data class LocationModel(
     val pkDistance: Int = 0,
     val geoPointsTrack: ArrayList<GeoPoint>,
     val listOgrFakt: MutableList<MyLocationService.ListOgrFakt1> = mutableListOf(),
-    val tvKmPkList: String = ""
+    val tvKmPkList: String = "",
+    val navigationSessionId: Long
 ) : Serializable

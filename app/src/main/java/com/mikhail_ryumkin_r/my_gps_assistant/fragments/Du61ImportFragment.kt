@@ -68,6 +68,14 @@ class Du61ImportFragment : Fragment() {
         }
         screen.du61Even.setOnClickListener(onDirectionClick)
         screen.du61Odd.setOnClickListener(onDirectionClick)
+        // Codex: правила ввода доступны в отдельном окне, чтобы форма помещалась целиком.
+        screen.filterHelp.setOnClickListener {
+            dialog = AlertDialog.Builder(requireContext())
+                .setTitle(R.string.du61_filter_help_title)
+                .setMessage(R.string.du61_filter_help)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
         screen.previewImport.setOnClickListener { showPreview(screen) }
         screen.deleteImported.setOnClickListener { confirmDelete(selectedDirection(screen)) }
         render()

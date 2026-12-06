@@ -18,7 +18,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.View.OnClickListener
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.widget.Switch
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcher
@@ -30,8 +29,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
-import androidx.core.view.marginBottom
-import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.activityViewModels
@@ -67,7 +64,6 @@ class HomeFragment : Fragment() {
     private lateinit var pLauncher: ActivityResultLauncher<Array<String>>
     // Codex: у каждой строки ограничения собственный индикатор проезда.
     private val limitationsAdapter = ActiveLimitationsAdapter()
-    private var limitationsLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     // Codex: Для каждого загруженного маршрута используется отдельный список точек.
     private var displayedRoutePoints: List<GeoPoint>? = null
     private lateinit var mLocOverlay: MyLocationNewOverlay
@@ -91,10 +87,6 @@ class HomeFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        limitationsLayoutListener?.let { listener ->
-            activity?.window?.decorView?.viewTreeObserver?.removeOnGlobalLayoutListener(listener)
-        }
-        limitationsLayoutListener = null
         // Codex: принимаем события GPS только пока существует экран.
         LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(receiver)
         binding.activeLimitations.adapter = null
@@ -141,7 +133,6 @@ class HomeFragment : Fragment() {
         binding.activeLimitations.adapter = limitationsAdapter
         // Codex: обновление прогресса не должно мигать при каждом сообщении GPS.
         binding.activeLimitations.itemAnimator = null
-        keepLimitationsAboveBottomBar()
         locationUpdate()
         // Codex: Передаём вновь выбранный маршрут работающему сервису.
         model.currentTrack.observe(viewLifecycleOwner) { track ->
@@ -266,39 +257,11 @@ class HomeFragment : Fragment() {
         binding.map.overlays.add(mLocOverlay)
     }
 
-    // Codex: нижняя панель и кнопка навигации находятся поверх экрана, поэтому учитываем их фактические границы.
-    private fun keepLimitationsAboveBottomBar() = with(binding) {
-        val host = requireActivity()
-        val bottomBar = host.findViewById<View>(R.id.bottomAppBar)
-        val bottomButton = host.findViewById<View>(R.id.fab)
-        val bottomOverlays = listOf(bottomBar, bottomButton)
-        val gap = activeLimitations.marginBottom
-        val windowPosition = IntArray(2)
-
-        val listener = ViewTreeObserver.OnGlobalLayoutListener {
-            if (!root.isAttachedToWindow) return@OnGlobalLayoutListener
-            root.getLocationInWindow(windowPosition)
-            val rootBottom = windowPosition[1] + root.height
-            var visibleBottom = rootBottom
-            for (obstacle in bottomOverlays) {
-                if (!obstacle.isShown || obstacle.height == 0) continue
-                obstacle.getLocationInWindow(windowPosition)
-                visibleBottom = minOf(visibleBottom, windowPosition[1])
-            }
-            val bottomMargin = (rootBottom - visibleBottom).coerceIn(0, root.height) + gap
-            if (activeLimitations.marginBottom != bottomMargin) {
-                activeLimitations.updateLayoutParams<ViewGroup.MarginLayoutParams> { this.bottomMargin = bottomMargin }
-            }
-        }
-        limitationsLayoutListener = listener
-        host.window.decorView.viewTreeObserver.addOnGlobalLayoutListener(listener)
-    }
-
     @SuppressLint("DefaultLocale", "UseKtx")
     private fun locationUpdate() = with(binding){
         model.locationUpdates.observe(viewLifecycleOwner){
-            // Если нажата кнопка СТОП — игнорируем любые запоздалые сообщения от сервиса
-            if (!isServiceRunning) return@observe
+            // Codex: экран принимает данные только от текущего запуска сервиса.
+            if (it == null || !isServiceRunning || !MyLocationService.isCurrentNavigationUpdate(it)) return@observe
             val distance = "${String.format("%.3f", it.distance / 1000.0f)} км"
             val kmPk = "${it.kmDistance} км ${it.pkDistance} пк"
             val speed = "${String.format("%.0f", 3.6f * it.speed)} км/h"
@@ -314,6 +277,11 @@ class HomeFragment : Fragment() {
     }
 
     private fun resetUiOnStop() = with(binding) {
+        // Codex: сбрасываем сохранённые данные экрана сразу при остановке.
+        model.locationUpdates.value = null
+        tvDistance.text = null
+        tvKmPk.text = null
+        tvSpeed.text = null
         limitationsAdapter.submitList(emptyList())
         activeLimitations.isVisible = false
         tvNoLimitations.isVisible = false
@@ -449,9 +417,11 @@ class HomeFragment : Fragment() {
 
     private val receiver = object : BroadcastReceiver(){
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == MyLocationService.LOC_MODEL_INTENT){
-                val locModel = intent.getSerializableExtra(MyLocationService.LOC_MODEL_INTENT) as LocationModel
-                model.locationUpdates.value = locModel
+            if (!isServiceRunning || intent?.action != MyLocationService.LOC_MODEL_INTENT) return
+            val location = intent.getSerializableExtra(MyLocationService.LOC_MODEL_INTENT) as? LocationModel
+                ?: return
+            if (MyLocationService.isCurrentNavigationUpdate(location)) {
+                model.locationUpdates.value = location
             }
         }
     }

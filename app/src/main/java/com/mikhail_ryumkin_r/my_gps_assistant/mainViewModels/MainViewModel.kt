@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 class MainViewModel(db : MainDb) : ViewModel() {
 
     private val dao = db.getDao()
-    val locationUpdates = MutableLiveData<LocationModel>()
+    val locationUpdates = MutableLiveData<LocationModel?>()
     val locationUpdatesRecording = MutableLiveData<LocationModelRecording>()
     val currentTrack = MutableLiveData<TrackItemChet>()
     val tracks = dao.getAllTracks().asLiveData()

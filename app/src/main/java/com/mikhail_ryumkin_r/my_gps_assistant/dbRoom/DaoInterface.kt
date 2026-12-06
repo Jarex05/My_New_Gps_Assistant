@@ -13,6 +13,10 @@ interface DaoInterface {
     @Query("SELECT * FROM TRACKCHET")
     fun getAllTracks(): Flow<List<TrackItemChet>>
 
+    // Codex: проверяем доступность таблицы маршрутов при старте без чтения всех точек.
+    @Query("SELECT EXISTS(SELECT 1 FROM trackChet)")
+    suspend fun hasRoutes(): Boolean
+
     // Codex: Загружаем точки по идентификатору маршрута из Intent.
     @Query("SELECT geo_points FROM trackChet WHERE id = :id")
     suspend fun getTrackPoints(id: Int): String?

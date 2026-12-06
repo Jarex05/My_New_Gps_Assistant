@@ -12,72 +12,76 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <RelativeLayout
+        <!-- Codex: общий контейнер измеряет содержимое между панелями по фактической высоте окна. -->
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/mainContent"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:visibility="gone">
 
-
             <androidx.appcompat.widget.Toolbar
-                android:layout_width="match_parent"
-                android:layout_height="?attr/actionBarSize"
                 android:id="@+id/toolbar"
+                android:layout_width="0dp"
+                android:layout_height="?attr/actionBarSize"
                 android:background="@color/lavender"
-                android:elevation="4dp"
                 android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
-                android:popupTheme="@style/ThemeOverlay.AppCompat.Light"/>
-    
+                android:popupTheme="@style/ThemeOverlay.AppCompat.Light"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent" />
+
             <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:id="@+id/frame_layout" />
-    
+                android:id="@+id/frame_layout"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                app:layout_constraintTop_toBottomOf="@id/toolbar"
+                app:layout_constraintBottom_toTopOf="@id/bottomControls"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent" />
+
             <androidx.coordinatorlayout.widget.CoordinatorLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent">
-    
+                android:id="@+id/bottomControls"
+                android:layout_width="0dp"
+                android:layout_height="@dimen/navigation_dock_height"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent">
+
                 <com.google.android.material.bottomappbar.BottomAppBar
-                    android:layout_width="match_parent"
-                    android:layout_height="160dp"
                     android:id="@+id/bottomAppBar"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/navigation_bar_height"
                     android:layout_gravity="bottom"
-                    app:paddingBottomSystemWindowInsets="true"
-                    app:paddingLeftSystemWindowInsets="true"
-                    app:paddingRightSystemWindowInsets="true"
+                    app:paddingBottomSystemWindowInsets="false"
+                    app:paddingLeftSystemWindowInsets="false"
+                    app:paddingRightSystemWindowInsets="false"
                     android:backgroundTint="@color/lavender"
-                    app:titleTextColor="@color/black"
                     app:fabAlignmentMode="center"
-                    app:fabCradleMargin="20dp"
-                    app:fabCradleRoundedCornerRadius="50dp">
-    
-    
+                    app:fabCradleMargin="12dp"
+                    app:fabCradleRoundedCornerRadius="18dp">
+
                     <com.google.android.material.bottomnavigation.BottomNavigationView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
                         android:id="@+id/bottomNavigation"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@android:color/transparent"
                         app:labelVisibilityMode="labeled"
-                        app:menu="@menu/bottom_menu"
-                        android:background="@android:color/transparent"/>
-    
+                        app:menu="@menu/bottom_menu" />
                 </com.google.android.material.bottomappbar.BottomAppBar>
-    
+
                 <com.google.android.material.floatingactionbutton.FloatingActionButton
                     android:id="@+id/fab"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="45dp"
                     android:backgroundTint="@color/lavender"
                     android:src="@drawable/baseline_add_24"
                     app:backgroundTint="@color/white"
-                    app:borderWidth="10dp"
+                    app:borderWidth="4dp"
                     app:layout_anchor="@id/bottomAppBar"
-                    app:maxImageSize="40dp"
+                    app:maxImageSize="32dp"
                     tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
-    
             </androidx.coordinatorlayout.widget.CoordinatorLayout>
-
-        </RelativeLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <!-- Codex: экран подготовки закрывает элементы управления до готовности приложения. -->
         <LinearLayout
@@ -108,12 +112,32 @@
                 android:text="@string/startup_preparing"
                 android:textAppearance="?attr/textAppearanceBody1" />
 
+            <!-- Codex: короткая причина видна на устройстве даже без подключения к Logcat. -->
+            <TextView
+                android:id="@+id/startupDiagnostic"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="3"
+                android:textAppearance="?attr/textAppearanceCaption"
+                android:visibility="gone" />
+
             <Button
                 android:id="@+id/startupRetry"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:text="@string/startup_retry"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/startupContinue"
+                style="?attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/startup_continue"
                 android:visibility="gone" />
         </LinearLayout>
     </FrameLayout>

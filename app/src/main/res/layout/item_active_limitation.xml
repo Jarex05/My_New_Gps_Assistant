@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Codex: границы ограничения и полоса проезда отображаются в одной строке списка. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -21,14 +22,20 @@
             android:textSize="21sp"
             android:textStyle="bold|italic" />
 
-        <TextView
+        <!-- Codex: уменьшаем шрифт по ширине, сохраняя обе границы в одной строке. -->
+        <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/limitationSection"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:maxLines="1"
             android:textColor="@color/black"
             android:textSize="18sp"
-            android:textStyle="bold|italic" />
+            android:textStyle="bold|italic"
+            app:autoSizeTextType="uniform"
+            app:autoSizeMinTextSize="8sp"
+            app:autoSizeMaxTextSize="18sp"
+            app:autoSizeStepGranularity="1px" />
     </LinearLayout>
 
     <ProgressBar

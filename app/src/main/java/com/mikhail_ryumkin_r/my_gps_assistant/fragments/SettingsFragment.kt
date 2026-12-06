@@ -1,91 +1,72 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.fragments
 
-import android.annotation.SuppressLint
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
-import androidx.preference.Preference
-import androidx.preference.PreferenceFragmentCompat
+import android.widget.Button
+import androidx.annotation.ArrayRes
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.content.edit
+import androidx.fragment.app.Fragment
+import androidx.preference.PreferenceManager
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentResponsiveSettingsBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.openFragment
 
-@Suppress("DEPRECATION")
-class SettingsFragment : PreferenceFragmentCompat() {
+class SettingsFragment : Fragment(R.layout.fragment_responsive_settings) {
 
-    private lateinit var colorPrefLimitation: Preference
-    private lateinit var colorPrefLimitationTime: Preference
-
-    private lateinit var colorPrefBrake: Preference
-    private lateinit var colorPrefBrakeRefresh: Preference
-
-    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        setPreferencesFromResource(R.xml.main_preference, rootKey)
-        // Codex: открываем отдельный экран настроек импорта ДУ-61.
-        findPreference<Preference>("du61_import")?.setOnPreferenceClickListener {
-            openFragment(Du61ImportFragment())
-            true
-        }
-        init()
-    }
+    private val preferences by lazy { PreferenceManager.getDefaultSharedPreferences(requireContext()) }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val screen = FragmentResponsiveSettingsBinding.bind(view)
+        // Codex: сохраняем прежние ключи и значения настроек на новом экране.
+        screen.detailedSwitch.isChecked = preferences.getBoolean("detailed_advance_warning", true)
+        screen.detailedSwitch.setOnCheckedChangeListener { _, checked ->
+            preferences.edit { putBoolean("detailed_advance_warning", checked) }
+        }
+        screen.detailedRow.setOnClickListener { screen.detailedSwitch.performClick() }
+        screen.importDu61.setOnClickListener { openFragment(Du61ImportFragment()) }
+
+        bindColor(screen.permanentColor, "color_limitation_key",
+            R.array.backgroundLimitations, R.array.backgroundLimitations_value)
+        bindColor(screen.temporaryColor, "color_limitation_time_key",
+            R.array.backgroundLimitationsTime, R.array.backgroundLimitations_valueTime)
+        bindColor(screen.brakeColor, "color_brake_key",
+            R.array.backgroundBrake, R.array.backgroundBrake_value)
+        bindColor(screen.brakeRefreshColor, "color_brake_refresh_key",
+            R.array.backgroundBrakeRefresh, R.array.backgroundBrakeRefresh_value)
     }
 
-    private fun init(){
-        colorPrefLimitation = findPreference("color_limitation_key")!!
-        colorPrefLimitationTime = findPreference("color_limitation_time_key")!!
+    private fun bindColor(button: Button, key: String, @ArrayRes namesRes: Int, @ArrayRes valuesRes: Int) {
+        val dot = AppCompatResources.getDrawable(requireContext(), R.drawable.ic_circle)?.mutate()
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null)
+        val values = resources.getStringArray(valuesRes)
 
-        colorPrefBrake = findPreference("color_brake_key")!!
-        colorPrefBrakeRefresh = findPreference("color_brake_refresh_key")!!
+        fun updateColor() {
+            val value = preferences.getString(key, DEFAULT_COLOR)
+            val color = runCatching { Color.parseColor(value) }.getOrElse { Color.parseColor(DEFAULT_COLOR) }
+            button.setCompoundDrawableTintList(ColorStateList.valueOf(color))
+        }
 
-        val changeListener = onChangeListener()
-
-        colorPrefLimitation.onPreferenceChangeListener = changeListener
-        colorPrefLimitationTime.onPreferenceChangeListener = changeListener
-
-        colorPrefBrake.onPreferenceChangeListener = changeListener
-        colorPrefBrakeRefresh.onPreferenceChangeListener = changeListener
-        initPrefs()
-    }
-
-    @SuppressLint("UseKtx")
-    private fun onChangeListener(): Preference.OnPreferenceChangeListener{
-        return Preference.OnPreferenceChangeListener{
-                pref, value ->
-            when(pref.key){
-                "color_limitation_key" -> pref.icon?.setTint(Color.parseColor(value.toString()))
-                "color_limitation_time_key" -> pref.icon?.setTint(Color.parseColor(value.toString()))
-
-                "color_brake_key" -> pref.icon?.setTint(Color.parseColor(value.toString()))
-                "color_brake_refresh_key" -> pref.icon?.setTint(Color.parseColor(value.toString()))
-            }
-            true
+        updateColor()
+        button.setOnClickListener {
+            val selected = values.indexOf(preferences.getString(key, DEFAULT_COLOR))
+            AlertDialog.Builder(requireContext())
+                .setTitle(button.text)
+                .setSingleChoiceItems(namesRes, selected) { dialog, index ->
+                    preferences.edit { putString(key, values[index]) }
+                    updateColor()
+                    dialog.dismiss()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
         }
     }
 
-    @SuppressLint("UseKtx")
-    private fun initPrefs(){
-        //*********************************************************************************************************
-
-        val prefLimitation = colorPrefLimitation.preferenceManager.sharedPreferences
-        val prefLimitationTime = colorPrefLimitationTime.preferenceManager.sharedPreferences
-
-        val trackColorLimitation = prefLimitation?.getString("color_limitation_key", "#FF009EDA")
-        val trackColorLimitationTime = prefLimitationTime?.getString("color_limitation_time_key", "#FF009EDA")
-        colorPrefLimitation.icon?.setTint(Color.parseColor(trackColorLimitation))
-        colorPrefLimitationTime.icon?.setTint(Color.parseColor(trackColorLimitationTime))
-
-        //*********************************************************************************************************
-
-        val prefBrake = colorPrefBrake.preferenceManager.sharedPreferences
-        val prefBrakeRefresh = colorPrefBrakeRefresh.preferenceManager.sharedPreferences
-
-        val trackColorBrake = prefBrake?.getString("color_brake_key", "#FF009EDA")
-        val trackColorBrakeRefresh = prefBrakeRefresh?.getString("color_brake_refresh_key", "#FF009EDA")
-        colorPrefBrake.icon?.setTint(Color.parseColor(trackColorBrake))
-        colorPrefBrakeRefresh.icon?.setTint(Color.parseColor(trackColorBrakeRefresh))
-
-        //*********************************************************************************************************
+    private companion object {
+        const val DEFAULT_COLOR = "#FF009EDA"
     }
 }

@@ -1,97 +1,103 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<!-- Codex: числовые настройки в фиксированной форме, ширина полей зависит от экрана. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/responsive_screen_padding"
+    android:paddingTop="14dp"
+    android:paddingEnd="@dimen/responsive_screen_padding"
+    android:paddingBottom="8dp"
     tools:context=".fragments.SetFragment">
-
-    <EditText
-        android:id="@+id/edKmSave"
-        android:layout_width="130dp"
-        android:layout_height="42dp"
-        android:layout_marginTop="15dp"
-        android:ems="10"
-        android:hint="Километр"
-        android:inputType="number"
-        android:maxLength="7"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHorizontal_bias="0.0"
-        app:layout_constraintStart_toStartOf="@+id/logoTv"
-        app:layout_constraintTop_toBottomOf="@+id/logoTv"
-        tools:ignore="Autofill,HardcodedText,MissingConstraints,TouchTargetSizeCheck" />
-
-    <Button
-        android:id="@+id/bSaveKm"
-        android:layout_width="129dp"
-        android:layout_height="43dp"
-        android:layout_marginStart="30dp"
-        android:backgroundTint="@color/black"
-        android:text="Сохранить"
-        app:layout_constraintBottom_toBottomOf="@+id/edKmSave"
-        app:layout_constraintStart_toEndOf="@+id/edKmSave"
-        app:layout_constraintTop_toTopOf="@+id/edKmSave"
-        tools:ignore="HardcodedText,DuplicateSpeakableTextCheck,TextSizeCheck,TouchTargetSizeCheck" />
-
-    <EditText
-        android:id="@+id/edUsl"
-        android:layout_width="130dp"
-        android:layout_height="42dp"
-        android:layout_marginTop="15dp"
-        android:ems="10"
-        android:hint="Условная"
-        android:inputType="number"
-        android:maxLength="3"
-        app:layout_constraintStart_toStartOf="@+id/textView3"
-        app:layout_constraintTop_toBottomOf="@+id/textView3"
-        tools:ignore="Autofill,HardcodedText,TouchTargetSizeCheck" />
-
-    <Button
-        android:id="@+id/bSaveUsl"
-        android:layout_width="129dp"
-        android:layout_height="43dp"
-        android:layout_marginStart="30dp"
-        android:text="Сохранить"
-        app:layout_constraintBottom_toBottomOf="@+id/edUsl"
-        app:layout_constraintStart_toEndOf="@+id/edUsl"
-        app:layout_constraintTop_toTopOf="@+id/edUsl"
-        tools:ignore="HardcodedText,TextSizeCheck,TouchTargetSizeCheck" />
 
     <TextView
         android:id="@+id/logoTv"
-        android:layout_width="335dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="30dp"
-        android:layout_marginTop="75dp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:text="@string/settings_km"
-        android:textSize="14sp"
-        android:textStyle="bold"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHorizontal_bias="0.0"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        tools:ignore="TextSizeCheck" />
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/edKmSave"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="@string/settings_km_hint"
+            android:importantForAutofill="no"
+            android:inputType="number"
+            android:maxLength="7"
+            android:minHeight="48dp" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/bSaveKm"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:backgroundTint="@color/black"
+            android:maxLines="1"
+            android:textColor="@color/white"
+            android:text="@string/settings_save"
+            app:autoSizeTextType="uniform"
+            app:autoSizeMinTextSize="11sp"
+            app:autoSizeMaxTextSize="16sp" />
+    </LinearLayout>
+
+    <View
+        android:id="@+id/textView2"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginBottom="16dp"
+        android:background="#CFD8DC" />
 
     <TextView
         android:id="@+id/textView3"
-        android:layout_width="335dp"
-        android:layout_height="40dp"
-        android:layout_marginTop="20dp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:text="@string/settings_usl_dl"
-        android:textSize="14sp"
-        android:textStyle="bold"
-        app:layout_constraintStart_toStartOf="@+id/textView2"
-        app:layout_constraintTop_toBottomOf="@+id/textView2" />
+        android:textSize="16sp"
+        android:textStyle="bold" />
 
-    <!-- Codex: используем ресурс для декоративного разделителя. -->
-    <TextView
-        android:id="@+id/textView2"
-        android:layout_width="335dp"
-        android:layout_height="18dp"
-        android:layout_marginTop="20dp"
-        android:text="@string/settings_divider"
-        app:layout_constraintStart_toStartOf="@+id/edKmSave"
-        app:layout_constraintTop_toBottomOf="@+id/edKmSave" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-</androidx.constraintlayout.widget.ConstraintLayout>
+        <EditText
+            android:id="@+id/edUsl"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="@string/settings_train_length_hint"
+            android:importantForAutofill="no"
+            android:inputType="number"
+            android:maxLength="3"
+            android:minHeight="48dp" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/bSaveUsl"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:backgroundTint="@color/black"
+            android:maxLines="1"
+            android:textColor="@color/white"
+            android:text="@string/settings_save"
+            app:autoSizeTextType="uniform"
+            app:autoSizeMinTextSize="11sp"
+            app:autoSizeMaxTextSize="16sp" />
+    </LinearLayout>
+</LinearLayout>

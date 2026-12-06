@@ -18,6 +18,11 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.GravityCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.ViewGroupCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.drawerlayout.widget.DrawerLayout
@@ -55,7 +60,15 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(binding.root)
+        // Codex: системные панели и вырезы учитываем один раз для всего контейнера.
+        ViewGroupCompat.installCompatInsetsDispatch(binding.drawerLayout)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.mainContent) { content, insets ->
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            content.updatePadding(left = safe.left, top = safe.top, right = safe.right, bottom = safe.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
 
         binding.drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED, GravityCompat.START)
         setSupportActionBar(binding.toolbar)
@@ -80,6 +93,9 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
             if (isStartupReady) showBottomDialog()
         }
         binding.startupRetry.setOnClickListener { prepareStartup() }
+        binding.startupContinue.setOnClickListener {
+            if (startupJob?.isActive != true) openMainScreen()
+        }
         prepareStartup()
     }
 
@@ -88,7 +104,9 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
         if (isStartupReady || startupJob?.isActive == true) return
         binding.startupProgress.isVisible = true
         binding.startupRetry.isVisible = false
+        binding.startupContinue.isVisible = false
         binding.startupMessage.setText(R.string.startup_preparing)
+        binding.startupDiagnostic.isVisible = false
         startupJob = lifecycleScope.launch {
             try {
                 (application as MainApp).prepareStartup()
@@ -97,28 +115,43 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
             } catch (e: Exception) {
                 Log.e("MainActivity", "Не удалось подготовить базы данных", e)
                 binding.startupProgress.isVisible = false
-                binding.startupMessage.setText(R.string.startup_failed)
+                binding.startupMessage.setText(
+                    (e as? MainApp.StartupDatabaseException)?.messageRes ?: R.string.startup_failed
+                )
+                val cause = e.cause ?: e
+                val detail = cause.message?.lineSequence()?.firstOrNull()?.take(160)
+                binding.startupDiagnostic.text = getString(
+                    R.string.startup_diagnostic, cause.javaClass.simpleName, detail.orEmpty()
+                )
+                binding.startupDiagnostic.isVisible = true
                 binding.startupRetry.isVisible = true
+                // Codex: сбой предварительного открытия базы не запирает пользователя на экране подготовки.
+                binding.startupContinue.isVisible = true
                 return@launch
             }
 
-            lifecycle.withResumed {
-                if (supportFragmentManager.findFragmentById(R.id.frame_layout) == null) {
-                    // Codex: открываем первый экран один раз и снимаем блокировку после его подключения.
-                    supportFragmentManager.commit {
-                        replace(R.id.frame_layout, HomeFragment.newInstance())
-                        runOnCommit { showPreparedScreen() }
-                    }
-                } else {
-                    showPreparedScreen()
-                }
+            lifecycle.withResumed { openMainScreen() }
+        }
+    }
+
+    private fun openMainScreen() {
+        if (isStartupReady) return
+        binding.startupContinue.isEnabled = false
+        if (supportFragmentManager.findFragmentById(R.id.frame_layout) == null) {
+            // Codex: открываем первый экран один раз и снимаем блокировку после его подключения.
+            supportFragmentManager.commit {
+                replace(R.id.frame_layout, HomeFragment.newInstance())
+                runOnCommit { showPreparedScreen() }
             }
+        } else {
+            showPreparedScreen()
         }
     }
 
     private fun showPreparedScreen() {
         isStartupReady = true
         binding.mainContent.isVisible = true
+        ViewCompat.requestApplyInsets(binding.mainContent)
         binding.startupOverlay.isVisible = false
         binding.drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, GravityCompat.START)
         (supportFragmentManager.findFragmentById(R.id.frame_layout) as? HomeFragment)?.onStartupReady()

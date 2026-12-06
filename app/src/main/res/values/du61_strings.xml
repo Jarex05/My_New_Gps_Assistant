@@ -9,6 +9,9 @@
     <string name="du61_rows_loaded">Прочитано строк: %1$d</string>
     <string name="du61_even">Чётное направление, путь 2</string>
     <string name="du61_odd">Нечётное направление, путь 1</string>
+    <string name="du61_even_short">Чётное, путь 2</string>
+    <string name="du61_odd_short">Нечётное, путь 1</string>
+    <string name="du61_filter_help_title">Как заполнить выборку</string>
     <!-- Codex: предупреждаем, если порядок километров в PDF расходится с выбранным направлением. -->
     <string name="du61_direction_mismatch_title">Направление в PDF отличается</string>
     <string name="du61_direction_mismatch_even">Выбрано нечётное направление. В начале PDF километры идут по возрастанию — это соответствует чётному направлению.</string>
