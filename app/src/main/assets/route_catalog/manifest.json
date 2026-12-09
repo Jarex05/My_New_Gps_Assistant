@@ -1,0 +1,32 @@
+[
+  {
+    "file": "moscow-vladivostok.routepack",
+    "title": "Москва — Владивосток",
+    "bytes": 83015803
+  },
+  {
+    "file": "moscow-zabaikalsk.routepack",
+    "title": "Москва — Забайкальск",
+    "bytes": 59371053
+  },
+  {
+    "file": "moscow-st-petersburg.routepack",
+    "title": "Москва — Санкт-Петербург",
+    "bytes": 5859495
+  },
+  {
+    "file": "Сковородино-Нерюнги.routepack",
+    "title": "Сковородино-Нерюнги",
+    "bytes": 3985576
+  },
+  {
+    "file": "Харанор-Приаргунск.routepack",
+    "title": "Харанор-Приаргунск",
+    "bytes": 1864520
+  },
+  {
+    "file": "Харанор-Краснокаменск.routepack",
+    "title": "Харанор-Краснокаменск",
+    "bytes": 1271905
+  }
+]

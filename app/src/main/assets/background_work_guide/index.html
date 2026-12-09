@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Работа в фоне</title>
+  <style>
+    body { margin: 0; background: #fff; color: #17212b; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 720px; margin: auto; padding: 20px 16px 32px; }
+    h1 { margin: 0 0 8px; font-size: 1.65rem; line-height: 1.2; }
+    h2 { margin: 0 0 4px; font-size: 1.35rem; line-height: 1.25; }
+    h3 { margin: 0 0 6px; font-size: 1.05rem; line-height: 1.3; }
+    p { margin: 0 0 10px; }
+    section { border-top: 1px solid #dfe5ec; margin-top: 24px; padding-top: 20px; }
+    .device, figcaption, footer { color: #48566a; font-size: 0.875rem; }
+    ol { margin: 12px 0 0; padding-left: 24px; }
+    li { margin-bottom: 22px; padding-left: 2px; }
+    figure { margin: 12px 0; }
+    img { display: block; width: auto; max-width: 100%; max-height: 490px; height: auto; border: 1px solid #dfe5ec; border-radius: 6px; box-sizing: border-box; }
+    figcaption { margin-top: 5px; }
+    footer { border-top: 1px solid #dfe5ec; margin-top: 24px; padding-top: 12px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Работа в фоне</h1>
+  <p>Откройте <b>My GPS Assistant</b>, включите геолокацию и запустите навигацию или запись маршрута. Дождитесь координат, затем сверните приложение или погасите экран.</p>
+  <p>Названия пунктов могут различаться в зависимости от модели телефона и версии оболочки. Скриншоты можно увеличить двумя пальцами.</p>
+
+  <section aria-labelledby="android-8-10">
+    <h2 id="android-8-10">Android 8, 9 и 10</h2>
+    <p class="device">Пример меню Huawei и Honor с EMUI</p>
+    <ol>
+      <li>
+        <h3>Проверьте режим батареи</h3>
+        <p>Если запись прекращается после выключения экрана, откройте <b>Настройки → Батарея</b> и проверьте, мешает ли работе режим энергосбережения или «Ультра».</p>
+        <figure>
+          <img src="emui-battery-8-9.jpg" loading="lazy" alt="Путь к режимам энергосбережения в меню батареи на Android 8 и 9">
+          <figcaption>Android 8 и 9 · Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+        <figure>
+          <img src="emui-battery-10.jpg" loading="lazy" alt="Режимы энергосбережения на экране батареи Android 10">
+          <figcaption>Android 10</figcaption>
+        </figure>
+      </li>
+      <li>
+        <h3>Разрешите фоновую работу</h3>
+        <p>Если в разделе <b>Батарея</b> есть пункт <b>Запуск приложений</b>, найдите <b>My GPS Assistant</b>. Переключите его на ручное управление и включите <b>Работа в фоновом режиме</b>.</p>
+        <figure>
+          <img src="emui-app-launch.jpg" loading="lazy" alt="Путь из настроек батареи к списку запуска приложений">
+          <figcaption>Батарея → Запуск приложений · Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+        <figure>
+          <img src="emui-manual-launch.jpg" loading="lazy" alt="Окно ручного управления с переключателем фоновой работы">
+          <figcaption>Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+      </li>
+      <li>
+        <h3>Настройте оптимизацию батареи для приложения</h3>
+        <p>Если система по-прежнему прерывает работу, откройте <b>Настройки → Приложения → Специальный доступ → Оптимизация батареи</b>. Выберите <b>Все приложения</b>, найдите <b>My GPS Assistant</b> и разрешите ему работать без оптимизации.</p>
+        <figure>
+          <img src="emui-special-access-8.jpg" loading="lazy" alt="Расположение специального доступа в настройках приложений Android 8">
+          <figcaption>Android 8 · Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+        <figure>
+          <img src="emui-special-access-9-10.jpg" loading="lazy" alt="Специальный доступ через меню с тремя точками на Android 9 и 10">
+          <figcaption>Специальный доступ на Android 9 и 10</figcaption>
+        </figure>
+        <figure>
+          <img src="emui-optimization-8.jpg" loading="lazy" alt="Выбор приложения и отключение оптимизации батареи на Android 8">
+          <figcaption>Android 8 · Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+        <figure>
+          <img src="emui-optimization-9-10.jpg" loading="lazy" alt="Выбор приложения и отключение оптимизации батареи на Android 9 и 10">
+          <figcaption>Android 9 и 10 · Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+      </li>
+      <li>
+        <h3>Разрешите доступ к местоположению</h3>
+        <p>Откройте <b>Настройки → Приложения → My GPS Assistant → Разрешения → Местоположение</b>. На Android 8 и 9 включите доступ к геоданным. На Android 10 выберите <b>Разрешить в любом режиме</b>, если приложение просит фоновый доступ.</p>
+        <figure>
+          <img src="emui-location-10.jpg" loading="lazy" alt="Разрешение геоданных в любом режиме на Android 10">
+          <figcaption>Android 10 · Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+      </li>
+      <li>
+        <h3>Закрепите карточку приложения, если есть значок замка</h3>
+        <p>Откройте список недавних приложений и закрепите карточку <b>My GPS Assistant</b> замком, если телефон поддерживает этот режим.</p>
+        <figure>
+          <img src="emui-recent-apps.jpg" loading="lazy" alt="Значок замка на карточке приложения в списке недавних">
+          <figcaption>Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+      </li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="android-11-13">
+    <h2 id="android-11-13">Android 11, 12 и 13</h2>
+    <p class="device">Пример меню Samsung Galaxy S21 с One UI</p>
+    <ol>
+      <li>
+        <h3>Откройте сведения о приложении</h3>
+        <p>Нажмите и удерживайте значок <b>My GPS Assistant</b>, затем нажмите <b>ⓘ</b>. Тот же экран можно открыть через <b>Настройки → Приложения → My GPS Assistant</b>.</p>
+        <figure>
+          <img src="samsung-app-shortcut.jpg" loading="lazy" alt="Кнопка сведений о приложении в меню значка Samsung">
+          <figcaption>Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+        <figure>
+          <img src="samsung-app-settings.jpg" loading="lazy" alt="Путь через системный список приложений Samsung">
+          <figcaption>Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+      </li>
+      <li>
+        <h3>Проверьте местоположение</h3>
+        <p>В сведениях о приложении откройте <b>Разрешения → Местоположение</b>. На Android 12 и 13 включите <b>Точное местоположение</b>. Если приложение запрашивает фоновый доступ, выберите <b>Разрешить в любом режиме</b>.</p>
+        <figure>
+          <img src="samsung-permissions.jpg" loading="lazy" alt="Пункт Разрешения в сведениях о приложении Samsung">
+          <figcaption>Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+      </li>
+      <li>
+        <h3>Проверьте батарею и уведомления</h3>
+        <p>Если запись или навигация останавливается после выключения экрана, зайдите в <b>Батарея</b>. На Android 11 проверьте разрешение фоновой активности. На Android 12 и 13 выберите <b>Не ограничено</b>, если этот пункт доступен.</p>
+        <p>На Android 13 можно разрешить <b>Уведомления</b>, чтобы видеть состояние навигации или записи в шторке.</p>
+        <figure>
+          <img src="samsung-battery.jpg" loading="lazy" alt="Пункты Уведомления и Батарея, режим Не ограничено в сведениях об использовании заряда">
+          <figcaption>Real Time GPS Tracker / My GPS Assistant</figcaption>
+        </figure>
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Проверка записи</h2>
+    <p>Начните запись, погасите экран и пройдите небольшой участок с телефоном. Вернитесь в приложение и проверьте, что линия продлилась и метраж изменился. Для завершения нажмите <b>Стоп</b> и сохраните маршрут.</p>
+  </section>
+
+  <footer>Примеры системных экранов · Live GPS Tracking</footer>
+</main>
+</body>
+</html>

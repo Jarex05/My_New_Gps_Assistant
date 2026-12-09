@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Codex: компактная нижняя панель оставляет место содержимому на низких экранах. -->
+    <dimen name="navigation_dock_height">90dp</dimen>
+    <dimen name="navigation_bar_height">60dp</dimen>
+    <dimen name="responsive_screen_padding">16dp</dimen>
+</resources>

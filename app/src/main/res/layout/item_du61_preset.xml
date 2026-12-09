@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Codex: каждый пресет имеет собственные поля, предпросмотр и результат импорта. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="4dp"
+    android:paddingBottom="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/presetTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/applyPreset"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="2"
+            android:maxLines="2"
+            android:stateListAnimator="@null"
+            android:text="@string/du61_apply_preset"
+            android:textAllCaps="false"
+            app:autoSizeTextType="uniform"
+            app:autoSizeMinTextSize="10sp"
+            app:autoSizeMaxTextSize="14sp"
+            app:backgroundTint="@color/du61_preview_button" />
+
+        <!-- Codex: эта кнопка относится только к сохранённому пресету. -->
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/deletePreset"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/du61_delete_preset"
+            app:srcCompat="@drawable/is_delete" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <!-- Codex: клавиша «Далее» ведёт от километров к границам скорости. -->
+        <EditText
+            android:id="@+id/kmFrom"
+            android:saveEnabled="false"
+            android:imeOptions="actionNext"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:autofillHints=""
+            android:hint="@string/du61_km_from"
+            android:inputType="number"
+            android:maxLength="4"
+            android:singleLine="true"
+            tools:ignore="Autofill" />
+
+        <EditText
+            android:id="@+id/kmTo"
+            android:saveEnabled="false"
+            android:imeOptions="actionNext"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:autofillHints=""
+            android:hint="@string/du61_km_to"
+            android:inputType="number"
+            android:maxLength="4"
+            android:singleLine="true"
+            tools:ignore="Autofill" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/speedFrom"
+            android:saveEnabled="false"
+            android:imeOptions="actionNext"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:autofillHints=""
+            android:hint="@string/du61_speed_from"
+            android:inputType="number"
+            android:maxLength="4"
+            android:singleLine="true"
+            tools:ignore="Autofill" />
+
+        <EditText
+            android:id="@+id/speedTo"
+            android:saveEnabled="false"
+            android:imeOptions="actionDone"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:autofillHints=""
+            android:hint="@string/du61_speed_to"
+            android:inputType="number"
+            android:maxLength="4"
+            android:singleLine="true"
+            tools:ignore="Autofill" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/presetStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:visibility="gone" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="4dp"
+        android:background="?android:attr/listDivider"
+        android:importantForAccessibility="no" />
+</LinearLayout>
