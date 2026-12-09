@@ -2,116 +2,149 @@ package com.mikhail_ryumkin_r.my_gps_assistant.location.locationService
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.util.Log
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.Locale
+import java.util.zip.ZipInputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-// Codex: выбираем установленный русский голос, которому не требуется интернет.
-internal class OfflineLimitationVoice(context: Context) {
-    private val main = Handler(Looper.getMainLooper())
-    private var engine: TextToSpeech? = null
-    private var ready = false
-    private var nextId = 0
-    private data class PendingSpeech(
-        val id: String,
-        val result: CompletableDeferred<Boolean>,
-        val onStarted: () -> Unit
-    )
+// Codex: собираем переменные фразы из записей Богдана и воспроизводим их без системного TTS.
+internal class OfflineLimitationVoice(private val context: Context) {
+    private var fragments: Map<String, ByteArray>? = null
+    private var pending: Playback? = null
+    private var generation = 0
 
-    private var pending: PendingSpeech? = null
+    private class Playback(val track: AudioTrack, val result: CompletableDeferred<Boolean>)
 
-    init {
-        try {
-            engine = TextToSpeech(context) { status -> main.post { configure(status) } }
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "Движок озвучки недоступен", e)
+    suspend fun speak(text: String): Boolean {
+        stop()
+        val request = generation
+        return try {
+            val cached = fragments
+            val bank = cached ?: withContext(Dispatchers.IO) { readFragments() }
+            val pcm = withContext(Dispatchers.Default) { renderBogdanSpeech(text, bank) }
+            if (request != generation || pcm.isEmpty()) return false
+            fragments = bank
+            play(pcm)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Не удалось воспроизвести подробное предупреждение голосом Богдана", e)
+            false
         }
     }
 
-    private fun configure(status: Int) {
-        val tts = engine ?: return
-        if (status != TextToSpeech.SUCCESS) return
-        try {
-            val voice = tts.voices.orEmpty().asSequence()
-                .filter { it.locale.language == "ru" && !it.isNetworkConnectionRequired &&
-                    TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
-                .maxWithOrNull(compareBy<Voice>({ it.locale.country == "RU" }, { it.quality }, { -it.latency }))
-                ?: return
-            if (tts.setVoice(voice) != TextToSpeech.SUCCESS) return
-            tts.setAudioAttributes(
+    private fun readFragments(): Map<String, ByteArray> =
+        ZipInputStream(context.assets.open("bogdan_navigation_pcm.zip").buffered()).use { archive ->
+            buildMap {
+                while (true) {
+                    val entry = archive.nextEntry ?: break
+                    if (!entry.isDirectory) put(entry.name, archive.readBytes())
+                    archive.closeEntry()
+                }
+            }
+        }
+
+    private suspend fun play(pcm: ByteArray): Boolean {
+        val frames = pcm.size / 2
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
-            ready = tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String) {
-                    // Codex: резервную запись можно использовать только до начала речи.
-                    main.post { pending?.takeIf { it.id == utteranceId }?.onStarted?.invoke() }
-                }
-                override fun onDone(utteranceId: String) = complete(utteranceId, true)
-                @Deprecated("Используется движками, которые возвращают ошибку без кода.")
-                override fun onError(utteranceId: String) = complete(utteranceId, false)
-                override fun onError(utteranceId: String, errorCode: Int) = complete(utteranceId, false)
-                override fun onStop(utteranceId: String, interrupted: Boolean) = complete(utteranceId, false)
-            }) == TextToSpeech.SUCCESS
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "Не удалось настроить русский офлайн-голос", e)
-        }
-    }
-
-    suspend fun speak(text: String, onStarted: () -> Unit): Boolean {
-        val tts = engine ?: return false
-        if (!ready) return false
-        val id = "advance-${nextId++}"
-        val result = CompletableDeferred<Boolean>()
-        pending = PendingSpeech(id, result, onStarted)
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(BOGDAN_SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(pcm.size)
+            .build()
+        val playback = Playback(track, CompletableDeferred())
+        pending = playback
         return try {
-            if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id) != TextToSpeech.SUCCESS) false
-            else withTimeoutOrNull(25_000) { result.await() } ?: false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "Офлайн-озвучка прервана", e)
-            false
-        } finally {
-            if (pending?.id == id) stop()
-        }
-    }
+            if (track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING) != pcm.size) return false
+            track.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
+                override fun onMarkerReached(track: AudioTrack) {
+                    playback.result.complete(true)
+                }
 
-    private fun complete(id: String, success: Boolean) {
-        main.post {
-            val current = pending
-            if (current?.id == id) {
-                pending = null
-                current.result.complete(success)
-            }
+                override fun onPeriodicNotification(track: AudioTrack) = Unit
+            })
+            if (track.setNotificationMarkerPosition(frames) != AudioTrack.SUCCESS) return false
+            track.play()
+            val timeout = frames * 1000L / BOGDAN_SAMPLE_RATE + 1500L
+            withTimeoutOrNull(timeout) { playback.result.await() }
+                ?: (track.playbackHeadPosition >= frames)
+        } finally {
+            if (pending === playback) release(playback)
         }
     }
 
     fun stop() {
-        val current = pending ?: return
+        generation++
+        pending?.let(::release)
+    }
+
+    private fun release(playback: Playback) {
         pending = null
-        engine?.stop()
-        current.result.complete(false)
+        playback.result.complete(false)
+        playback.track.release()
     }
 
     fun close() {
         stop()
-        val tts = engine
-        engine = null
-        ready = false
-        tts?.shutdown()
+        fragments = null
     }
 
-    companion object {
-        private const val TAG = "OfflineLimitationVoice"
+    private companion object {
+        const val TAG = "OfflineLimitationVoice"
     }
+}
+
+private const val BOGDAN_SAMPLE_RATE = 24_000
+private val spokenToken = Regex("[а-яё]+|[.,—]")
+
+// Codex: длинные фрагменты приоритетнее отдельных слов, чтобы сохранять естественные связки.
+internal fun renderBogdanSpeech(text: String, fragments: Map<String, ByteArray>): ByteArray {
+    if (text.any(Char::isDigit)) throw IOException("Все числа в озвучке должны быть записаны словами")
+    val tokens = spokenToken.findAll(text.lowercase(Locale.ROOT)).map { it.value }.toList()
+    val maxWords = fragments.keys.maxOfOrNull { key -> key.count { it == ' ' } + 1 } ?: return byteArrayOf()
+    val output = ByteArrayOutputStream()
+    var index = 0
+    while (index < tokens.size) {
+        val word = tokens[index]
+        val pause = when (word) {
+            "." -> 180
+            ",", "—" -> 70
+            else -> 0
+        }
+        if (pause != 0) {
+            if (index < tokens.lastIndex) output.write(ByteArray(BOGDAN_SAMPLE_RATE * pause / 500))
+            index++
+            continue
+        }
+        val remaining = minOf(tokens.size - index, maxWords)
+        val count = (remaining downTo 1).firstOrNull {
+            tokens.subList(index, index + it).joinToString(" ") in fragments
+        } ?: throw IOException("Нет фрагмента озвучки: $word")
+        val key = tokens.subList(index, index + count).joinToString(" ")
+        output.write(fragments.getValue(key))
+        index += count
+        if (index < tokens.size && tokens[index].first().isLetter()) {
+            output.write(ByteArray(BOGDAN_SAMPLE_RATE * 12 / 500))
+        }
+    }
+    return output.toByteArray()
 }

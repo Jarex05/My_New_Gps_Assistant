@@ -35,6 +35,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.fragments.HomeFragment
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.SettingsFragment
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.RecordingARouteFragment
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.RoutesFragment
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.RouteCatalogFragment
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.brake.BrakingChetFragment
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.brake.BrakingNechetFragment
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.limitation.LimitationsChetFragment
@@ -162,10 +163,16 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
         when(item.itemId) {
             R.id.recording_a_route -> openFragment(RecordingARouteFragment.newInstance())
             R.id.settings -> openFragment(SettingsFragment())
+            R.id.route_catalog_menu -> openFragment(RouteCatalogFragment())
             R.id.setFragment -> openFragment(SetFragment())
         }
         binding.drawerLayout.closeDrawer(GravityCompat.START)
         return true
+    }
+
+    internal fun showRoutesForCatalogImport(asset: String) {
+        binding.bottomNavigation.menu.findItem(R.id.bottom_route).isChecked = true
+        openFragment(RoutesFragment.newInstance(asset))
     }
 
     @Deprecated("Deprecated in Java")

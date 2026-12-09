@@ -56,6 +56,7 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
         }
 
         previousFix = fix
+        val anchor = positionAnchor
         val distance = if (speed != null) {
             positionAnchor = fix
             positionCandidate = null
@@ -68,7 +69,11 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
 
         // Codex: сохраняем точку после накопления хода и заметного смещения координат.
         distanceSincePoint += distance
-        val spacing = (fix.accuracyMeters / 2f).coerceIn(2f, 5f)
+        val spacing = if (speed != null && speed in MOVEMENT_THRESHOLD..SLOW_SPEED_METERS_PER_SECOND) {
+            1f
+        } else {
+            (fix.accuracyMeters / 2f).coerceIn(MIN_POINT_SPACING_METERS, 5f)
+        }
         val recorded = lastRecordedPoint
         val recordPoint = distance > 0f && distanceSincePoint >= spacing &&
             (recorded == null || distanceBetween(recorded, fix.point) >= spacing)
@@ -76,16 +81,23 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
             lastRecordedPoint = fix.point
             distanceSincePoint = 0f
         }
-        return Update(distance, recordPoint, speed ?: 0f)
+        val recordedSpeed = speed ?: if (distance > 0f && anchor != null) {
+            distance / secondsBetween(anchor, fix)
+        } else {
+            0f
+        }
+        return Update(distance, recordPoint, recordedSpeed)
     }
 
     private fun reliableSpeed(fix: Fix<T>): Float? {
         val speed = fix.speedMetersPerSecond ?: return null
         if (!speed.isFinite() || speed !in 0f..MAX_SPEED_METERS_PER_SECOND) return null
         val accuracy = fix.speedAccuracyMetersPerSecond ?: return speed
-        if (!accuracy.isFinite() || accuracy !in 0f..maxOf(0.35f, speed / 2f)) return null
-        // Codex: небольшую скорость в пределах её погрешности считаем стоянкой.
-        return if (speed - accuracy < 0.15f) 0f else speed
+        if (!accuracy.isFinite() || accuracy !in 0f..maxOf(0.5f, speed / 2f)) return null
+        if (speed - accuracy >= 0.075f) return speed
+        // Неточная нулевая скорость ещё не подтверждает стоянку.
+        // В этом случае движение проверяется по серии координат.
+        return if (speed + accuracy < MOVEMENT_THRESHOLD) 0f else null
     }
 
     private fun isJump(
@@ -136,17 +148,28 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
         val anchor = positionAnchor ?: fix
         positionAnchor = anchor
         val displacement = distanceBetween(anchor.point, fix.point)
-        if (displacement <= maxOf(4f, anchor.accuracyMeters + fix.accuracyMeters)) {
+        if (displacement <= MIN_POINT_SPACING_METERS) {
             positionCandidate = null
             return 0f
         }
         val candidate = positionCandidate
-        positionCandidate = fix
-        if (candidate == null) return 0f
+        if (candidate == null) {
+            if (displacement >= maxOf(anchor.accuracyMeters, fix.accuracyMeters)) {
+                positionCandidate = fix
+            }
+            return 0f
+        }
         val precedingDisplacement = distanceBetween(anchor.point, candidate.point)
         val step = distanceBetween(candidate.point, fix.point)
         val bend = precedingDisplacement + step - displacement
-        if (displacement < precedingDisplacement + 1f || bend > fix.accuracyMeters) return 0f
+        if (displacement < precedingDisplacement || bend > fix.accuracyMeters) {
+            positionCandidate = fix
+            return 0f
+        }
+        // При медленном движении один замер может добавлять меньше метра.
+        if (displacement < precedingDisplacement + 1f ||
+            displacement <= maxOf(4f, anchor.accuracyMeters + fix.accuracyMeters)
+        ) return 0f
         positionAnchor = fix
         positionCandidate = null
         return displacement
@@ -161,5 +184,7 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
         const val MAX_SPEED_METERS_PER_SECOND = 120f
         const val SPEED_CHANGE_ALLOWANCE = 4f
         const val MOVEMENT_THRESHOLD = 0.25f
+        const val SLOW_SPEED_METERS_PER_SECOND = 6f / 3.6f
+        const val MIN_POINT_SPACING_METERS = 2f
     }
 }

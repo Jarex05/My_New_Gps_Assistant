@@ -48,6 +48,11 @@ android {
     buildFeatures {
         buildConfig = true
     }
+
+    androidResources {
+        // Route packs contain gzip streams that the route importer opens directly.
+        noCompress += "routepack"
+    }
 }
 
 configurations {

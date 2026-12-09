@@ -13,10 +13,14 @@ internal object TrackFileFormat {
 
     fun encode(track: TrackItemChet): String {
         validate(track)
-        val title = URLEncoder.encode(track.title, Charsets.UTF_8.name())
-        return "$VERSIONED_HEADER#$title#${track.distance}#${track.geoPoints}".also {
+        return (header(track) + track.geoPoints).also {
             require(it.length <= MAX_FILE_CHARS)
         }
+    }
+
+    fun header(track: TrackItemChet): String {
+        val title = URLEncoder.encode(track.title, Charsets.UTF_8.name())
+        return "$VERSIONED_HEADER#$title#${track.distance}#"
     }
 
     fun read(reader: Reader): TrackItemChet {
@@ -32,7 +36,9 @@ internal object TrackFileFormat {
         return decode(content.toString().removePrefix("\uFEFF"))
     }
 
-    private fun decode(content: String): TrackItemChet {
+    private fun decode(content: String): TrackItemChet = readHeaderAndFirstPoint(content).also(::validate)
+
+    fun readHeaderAndFirstPoint(content: String): TrackItemChet {
         val headerEnd = content.indexOf('#')
         require(headerEnd >= 0)
         val pointsStart = content.lastIndexOf('#')
@@ -46,12 +52,14 @@ internal object TrackFileFormat {
             VERSIONED_HEADER -> URLDecoder.decode(storedTitle, Charsets.UTF_8.name())
             else -> throw IllegalArgumentException("Неизвестный формат маршрута")
         }
+        val distance = content.substring(distanceStart + 1, pointsStart)
+        require(title.isNotEmpty() && distance.trim().replace(',', '.').toDoubleOrNull()?.isFinite() == true)
         return TrackItemChet(
             id = null,
             title = title,
-            distance = content.substring(distanceStart + 1, pointsStart),
+            distance = distance,
             geoPoints = content.substring(pointsStart + 1)
-        ).also(::validate)
+        )
     }
 
     // Codex: проверяем запись до импорта, чтобы GPS-сервис мог прочитать каждую точку.
@@ -63,14 +71,20 @@ internal object TrackFileFormat {
         val points = track.geoPoints.splitToSequence('/').filter { it.isNotBlank() }.iterator()
         require(points.hasNext())
         for (point in points) {
-            val fields = point.split(',')
-            require(fields.size == 3)
-            val lat = fields[0].trim().toDoubleOrNull()
-            val lon = fields[1].trim().toDoubleOrNull()
-            val pointDistance = fields[2].trim().toFloatOrNull()
-            require(lat != null && lat in -90.0..90.0)
-            require(lon != null && lon in -180.0..180.0)
-            require(pointDistance != null && pointDistance.isFinite())
+            parsePoint(point)
         }
     }
+
+    fun parsePoint(text: String): TrackFilePoint {
+        val first = text.indexOf(',')
+        val second = text.indexOf(',', first + 1)
+        require(first >= 0 && second > first && text.indexOf(',', second + 1) < 0)
+        val lat = text.substring(0, first).trim().toDouble()
+        val lon = text.substring(first + 1, second).trim().toDouble()
+        val distance = text.substring(second + 1).trim().toDouble()
+        require(lat in -90.0..90.0 && lon in -180.0..180.0 && distance.toFloat().isFinite())
+        return TrackFilePoint(lat, lon, distance)
+    }
 }
+
+internal data class TrackFilePoint(val latitude: Double, val longitude: Double, val distance: Double)

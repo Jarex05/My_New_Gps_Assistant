@@ -8,23 +8,6 @@
     android:background="@color/white"
     tools:context=".fragments.RecordingARouteFragment">
 
-    <Button
-        android:id="@+id/savePlus"
-        android:layout_width="60dp"
-        android:layout_height="60dp"
-        android:backgroundTint="#403D3D"
-        android:visibility="gone"
-        android:text="+"
-        android:textColorLink="#FBF7F7"
-        android:textSize="24sp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHorizontal_bias="0.175"
-        app:layout_constraintStart_toEndOf="@+id/tvDistanceRecording"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintVertical_bias="0.229"
-        tools:ignore="HardcodedText" />
-
     <org.osmdroid.views.MapView
         android:id="@+id/mapRecording"
         android:layout_width="0dp"
@@ -81,32 +64,65 @@
         app:layout_constraintTop_toTopOf="parent"
         tools:ignore="ContentDescription,KeyboardInaccessibleWidget,SpeakableTextPresentCheck" />
 
-    <TextView
-        android:id="@+id/tvSpeedRecording"
-        android:layout_width="wrap_content"
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/recordingReadouts"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="40dp"
-        android:textColor="#F81944"
-        android:textSize="20sp"
-        android:textStyle="bold|italic"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="12dp"
         android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="@+id/fCenterRecording"
-        app:layout_constraintEnd_toStartOf="@+id/fCenterRecording"
-        app:layout_constraintTop_toTopOf="@+id/fCenterRecording" />
-
-    <TextView
-        android:id="@+id/tvDistanceRecording"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="74dp"
-        android:layout_marginEnd="120dp"
-        android:textColor="#000000"
-        android:textSize="20sp"
-        android:textStyle="italic"
-        android:visibility="gone"
-        app:layout_constraintEnd_toEndOf="parent"
+        app:cardBackgroundColor="@color/white"
+        app:cardCornerRadius="12dp"
+        app:cardElevation="2dp"
+        app:layout_constraintBottom_toBottomOf="@id/fStartStopRecording"
+        app:layout_constraintEnd_toStartOf="@id/fStartStopRecording"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+        app:layout_constraintTop_toTopOf="@id/fStartStopRecording"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="10dp">
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/tvDistanceRecording"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1.25"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="@color/black"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="18sp"
+                app:autoSizeMinTextSize="11sp"
+                app:autoSizeTextType="uniform"
+                tools:text="6921,525 км" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/tvSpeedRecording"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="#C51637"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="18sp"
+                app:autoSizeMinTextSize="11sp"
+                app:autoSizeTextType="uniform"
+                tools:text="2 км/ч" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 
     <TextView
         android:id="@+id/tvKmPkRecording"
@@ -117,8 +133,8 @@
         android:textSize="25sp"
         android:textStyle="bold|italic"
         android:visibility="gone"
-        app:layout_constraintStart_toStartOf="@+id/tvDistanceRecording"
-        app:layout_constraintTop_toBottomOf="@+id/tvDistanceRecording" />
+        app:layout_constraintStart_toStartOf="@id/recordingReadouts"
+        app:layout_constraintTop_toBottomOf="@id/recordingReadouts" />
 
     <TextView
         android:id="@+id/textView"
@@ -138,17 +154,27 @@
         android:id="@+id/saveMinus"
         android:layout_width="60dp"
         android:layout_height="60dp"
+        android:layout_marginTop="8dp"
         android:backgroundTint="#403D3D"
         android:visibility="gone"
         android:text="-"
         android:textColorLink="#FBF7F7"
         android:textSize="24sp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toStartOf="@+id/tvDistanceRecording"
-        app:layout_constraintHorizontal_bias="0.541"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintVertical_bias="0.229"
+        app:layout_constraintStart_toStartOf="@id/recordingReadouts"
+        app:layout_constraintTop_toBottomOf="@id/recordingReadouts"
+        tools:ignore="HardcodedText" />
+
+    <Button
+        android:id="@+id/savePlus"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:backgroundTint="#403D3D"
+        android:visibility="gone"
+        android:text="+"
+        android:textColorLink="#FBF7F7"
+        android:textSize="24sp"
+        app:layout_constraintEnd_toEndOf="@id/recordingReadouts"
+        app:layout_constraintTop_toTopOf="@id/saveMinus"
         tools:ignore="HardcodedText" />
 
     <Button

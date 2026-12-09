@@ -49,6 +49,85 @@ class RecordingGpsFilterTest {
     }
 
     @Test
+    fun recordsTwoKilometersPerHourWithModerateSpeedUncertainty() {
+        val filter = newFilter()
+        val speed = 2f / 3.6f
+        filter.update(fix(1, 0f, speed = 0f, accuracy = 12f))
+        val updates = (1..9).map { seconds ->
+            filter.update(
+                fix(seconds + 1, seconds * speed, speed, accuracy = 12f)
+                    .copy(speedAccuracyMetersPerSecond = 0.45f)
+            )!!
+        }
+        assertEquals(8.5f * speed, updates.sumOf { it.distanceMeters.toDouble() }.toFloat(), 0.001f)
+        assertEquals(listOf(3, 5, 7, 9), updates.mapIndexedNotNull { i, update ->
+            if (update.recordPoint) i + 1 else null
+        })
+    }
+
+    @Test
+    fun recordsMotionAtOneAndThreeKilometersPerHour() {
+        for (speedKmh in listOf(1f, 3f)) {
+            val filter = newFilter()
+            val speed = speedKmh / 3.6f
+            filter.update(fix(1, 0f, 0f))
+            val updates = (1..9).map { seconds ->
+                filter.update(
+                    fix(seconds + 1, (seconds - 0.5f) * speed, speed)
+                        .copy(speedAccuracyMetersPerSecond = 0.2f)
+                )!!
+            }
+            assertTrue(updates.any { it.recordPoint })
+            assertEquals(8.5f * speed, updates.sumOf { it.distanceMeters.toDouble() }.toFloat(), 0.001f)
+        }
+    }
+
+    @Test
+    fun uncertainSpeedAndPositionJumpsOnStopDoNotMoveTheRoute() {
+        val filter = newFilter()
+        filter.update(fix(1, 0f, 0.4f, accuracy = 12f).copy(speedAccuracyMetersPerSecond = 0.45f))
+        listOf(2f, -3f, 80f, 1f, 4f, 0f).forEachIndexed { index, point ->
+            val update = filter.update(
+                fix(index + 2, point, 0.4f, accuracy = 12f).copy(speedAccuracyMetersPerSecond = 0.45f)
+            )
+            assertNotNull(update)
+            assertFalse(update!!.recordPoint)
+            assertEquals(0f, update.distanceMeters, 0f)
+        }
+    }
+
+    @Test
+    fun recordsConfirmedMovementWhenGpsKeepsReportingUncertainZeroSpeed() {
+        val filter = newFilter()
+        val speed = 2f / 3.6f
+        fun location(seconds: Int) = fix(seconds + 1, seconds * speed, 0f)
+            .copy(speedAccuracyMetersPerSecond = 0.5f)
+        assertTrue(filter.update(location(0))!!.recordPoint)
+
+        val updates = (1..24).map { filter.update(location(it))!! }
+        assertTrue(updates.any { it.recordPoint })
+        assertEquals(speed, updates.first { it.recordPoint }.speedMetersPerSecond, 0.001f)
+    }
+
+    @Test
+    fun recordsTwoManualEmulatorPositionChangesWithStationaryFixesBetweenThem() {
+        val filter = newFilter()
+        val updates = (1..26).map { seconds ->
+            val point = when {
+                seconds < 9 -> 0f
+                seconds < 19 -> 6f
+                else -> 12f
+            }
+            filter.update(fix(seconds, point, 0f).copy(speedAccuracyMetersPerSecond = 0.5f))!!
+        }
+        assertEquals(listOf(1, 19), updates.mapIndexedNotNull { i, update ->
+            if (update.recordPoint) i + 1 else null
+        })
+        assertEquals(12f, updates.sumOf { it.distanceMeters.toDouble() }.toFloat(), 0.001f)
+        assertTrue(updates[18].speedMetersPerSecond > 0f)
+    }
+
+    @Test
     fun jumpIsRejectedAndDoesNotBecomeTheReferencePoint() {
         val filter = newFilter()
         filter.update(fix(1, 0f, 10f))

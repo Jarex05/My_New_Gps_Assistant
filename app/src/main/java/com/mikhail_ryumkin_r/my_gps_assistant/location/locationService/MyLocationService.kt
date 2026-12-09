@@ -15,6 +15,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.SoundPool
 import android.media.ToneGenerator
 import android.os.Build
@@ -44,6 +45,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitatio
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograph
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModel
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,14 +63,13 @@ import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsN
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.ListItemPantographChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.ListItemPantographNechet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.Serializable
+import java.io.IOException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -215,6 +216,9 @@ class MyLocationService : LifecycleService() {
     // Codex: При смене маршрута отбрасываем незавершённый расчёт.
     private var routeRevision = 0L
     private var distanceKmList = emptyList<RoutePoint>()
+    private var longTrack: LongTrack? = null
+    private var longTrackSelected = false
+    private var longRouteReference: String? = null
     private var customFieldData = ArrayList<ListCustomField>()
     private var geoPointsTrack = arrayListOf<GeoPoint>()
     // Codex: Состояние позиции и ограничений меняется внутри обработчика GPS.
@@ -236,6 +240,7 @@ class MyLocationService : LifecycleService() {
     private var nextWakeLockRenewalNanos = 0L
     private var navigationSoundStream = 0
     private var alarmTone: ToneGenerator? = null
+    private var alarmVolumeBeforePlayback: Int? = null
     private val alarmHandler = Handler(Looper.getMainLooper())
 
     private var dataListLimitationsChet: List<ListItemLimitationsChet> = emptyList()
@@ -257,22 +262,42 @@ class MyLocationService : LifecycleService() {
 
     private lateinit var soundPoolTreck: SoundPool
     private val trackSoundsMap = HashMap<Int, Int>()
-    private val soundQueue = Channel<Int>(Channel.UNLIMITED)
-    // Codex: длинное предупреждение поступает одной фразой, с координатами одной записи.
-    private val advanceQueue = Channel<AdvanceNotice>(Channel.UNLIMITED)
-    private val legacyAdvanceQueue = Channel<Int>(Channel.UNLIMITED)
-    private val announcedAdvance = mutableSetOf<Pair<Boolean, Int>>()
+    private val clipPriorities = mutableMapOf<Int, NavigationClipPriority>()
+    private val clipQueues = NavigationClipPriority.entries.associateWith { ArrayDeque<Int>() }
+    private val pendingClips = mutableListOf<Int>()
+    private val pendingStandardAdvanceClips = mutableListOf<Int>()
+    private val continuationClips = mutableMapOf<Int, Int>()
+    private var lastSpeechFinishedAt: Long? = null
+    private var lastSpokenAdvance: AdvanceLimitation? = null
+    private var sameKilometerContinuations = 0
+    private var standardAdvancePlayback: CompletableDeferred<Unit>? = null
+    private val advanceQueue = ArrayDeque<AdvanceNotice>()
+    private val standardAdvanceQueue = ArrayDeque<Int>()
+    private val audioEventsReady = Channel<Unit>(Channel.CONFLATED)
+    private val announcedAdvance = mutableMapOf<Pair<Boolean, Int>, AdvanceLimitation>()
     private var hasAdvanceRoutePosition = false
     private var advanceVoice: OfflineLimitationVoice? = null
     private val navigationPreferences by lazy { PreferenceManager.getDefaultSharedPreferences(this) }
     private val detailedAdvanceEnabled: Boolean
         get() = navigationPreferences.getBoolean(DETAILED_ADVANCE_KEY, true)
+    private val advanceModeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == DETAILED_ADVANCE_KEY) {
+            clearAdvanceWarnings()
+            audioEventsReady.trySend(Unit)
+        }
+    }
 
     private data class AdvanceNotice(
+        val id: Int,
         val limitation: AdvanceLimitation,
         val routeRevision: Long,
-        val speedSpoken: Boolean = false,
-        val audioStarted: Boolean = false
+        val startsSharedPoint: Boolean = false
+    )
+
+    private val standardAdvanceResources = mapOf(
+        15 to R.raw.voice15, 25 to R.raw.voice25, 40 to R.raw.voice40,
+        50 to R.raw.voice50, 55 to R.raw.voice55, 60 to R.raw.voice60,
+        65 to R.raw.voice65, 70 to R.raw.voice70, 75 to R.raw.voice75
     )
 
     private lateinit var myDbManagerLimitations: MyDbManagerLimitations
@@ -307,17 +332,32 @@ class MyLocationService : LifecycleService() {
         routeRevision++
         announcedAdvance.clear()
         hasAdvanceRoutePosition = false
-        clearAdvanceSpeech()
+        clearAdvanceAndTailSounds()
         routeLoadJob?.cancel()
         distanceKmList = emptyList()
+        longTrack = null
+        longTrackSelected = false
+        longRouteReference = null
         geoPointsTrack = arrayListOf()
         distance = 0f
 
         if (routeId == null) return
         routeLoadJob = lifecycleScope.launch {
-            val points = try {
+            val loaded = try {
                 val track = (application as MainApp).database.getDao().getTrackPoints(routeId)
-                withContext(Dispatchers.Default) { parseRoute(track.orEmpty()) }
+                val file = LongTrack.fileFor(filesDir, track.orEmpty())
+                longTrackSelected = file != null
+                if (file != null) {
+                    withContext(Dispatchers.IO) {
+                        val indexed = LongTrack.read(file)
+                        LoadedRoute(indexed, track, emptyList(), arrayListOf())
+                    }
+                } else {
+                    withContext(Dispatchers.Default) {
+                        val points = parseRoute(track.orEmpty())
+                        LoadedRoute(null, null, points, points.mapTo(ArrayList(points.size)) { GeoPoint(it.lat, it.lon) })
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -325,10 +365,19 @@ class MyLocationService : LifecycleService() {
                 requestedRouteId = null
                 return@launch
             }
-            distanceKmList = points
-            geoPointsTrack = points.mapTo(ArrayList(points.size)) { GeoPoint(it.lat, it.lon) }
+            longTrack = loaded.indexed
+            longRouteReference = loaded.reference
+            distanceKmList = loaded.points
+            geoPointsTrack = loaded.preview
         }
     }
+
+    private data class LoadedRoute(
+        val indexed: LongTrack?,
+        val reference: String?,
+        val points: List<RoutePoint>,
+        val preview: ArrayList<GeoPoint>,
+    )
 
     // Codex: Проверяем координаты сохранённого маршрута перед расчётом позиции.
     private fun parseRoute(track: String): List<RoutePoint> =
@@ -344,6 +393,19 @@ class MyLocationService : LifecycleService() {
         }.toList()
 
     private data class RoutePoint(val lat: Double, val lon: Double, val distKm: Float)
+
+    private fun nearestOrdinaryTrackDistance(distanceTo: (Double, Double) -> Float): Float? {
+        var best = 2000f
+        var result: Float? = null
+        for (point in distanceKmList) {
+            val metersAway = distanceTo(point.lat, point.lon)
+            if (metersAway < best) {
+                best = metersAway
+                result = point.distKm
+            }
+        }
+        return result
+    }
 
     data class ListCustomField(val km: Int,
                                val customField: String){
@@ -449,6 +511,7 @@ class MyLocationService : LifecycleService() {
         initLocation()
 
         initSoundPoolTreck()
+        navigationPreferences.registerOnSharedPreferenceChangeListener(advanceModeListener)
         if (detailedAdvanceEnabled) advanceVoice = OfflineLimitationVoice(applicationContext)
         startSoundPlaybackWorker()
 
@@ -495,98 +558,187 @@ class MyLocationService : LifecycleService() {
 
         trackSoundsMap[23] = soundPoolTreck.load(this, R.raw.voiceprev, 1)
 
-        trackSoundsMap[24] = soundPoolTreck.load(this, R.raw.voice15, 1)
-        trackSoundsMap[25] = soundPoolTreck.load(this, R.raw.voice25, 1)
-        trackSoundsMap[26] = soundPoolTreck.load(this, R.raw.voice40, 1)
-        trackSoundsMap[27] = soundPoolTreck.load(this, R.raw.voice50, 1)
-        trackSoundsMap[28] = soundPoolTreck.load(this, R.raw.voice55, 1)
-        trackSoundsMap[29] = soundPoolTreck.load(this, R.raw.voice60, 1)
-        trackSoundsMap[30] = soundPoolTreck.load(this, R.raw.voice65, 1)
-        trackSoundsMap[31] = soundPoolTreck.load(this, R.raw.voice70, 1)
-        trackSoundsMap[32] = soundPoolTreck.load(this, R.raw.voice75, 1)
+        trackSoundsMap[TAIL_CLEARANCE_SOUND_SLOT] = soundPoolTreck.load(this, R.raw.songvipolneno, 1)
+        for ((slot, soundId) in trackSoundsMap) {
+            clipPriorities[soundId] = NavigationClipPriority.forSlot(slot)
+        }
 
-        trackSoundsMap[33] = soundPoolTreck.load(this, R.raw.songvipolneno, 1)
+        // Codex: варианты текста подставляются после выбора сигнала, без изменения его приоритета.
+        val variants = mapOf(
+            12 to R.raw.brake_also, 13 to R.raw.pantograph_also,
+            14 to R.raw.attention_ogr15, 15 to R.raw.attention_ogr25, 16 to R.raw.attention_ogr40,
+            17 to R.raw.attention_ogr50, 18 to R.raw.attention_ogr55, 19 to R.raw.attention_ogr60,
+            20 to R.raw.attention_ogr65, 21 to R.raw.attention_ogr70, 22 to R.raw.attention_ogr75
+        )
+        for ((slot, resource) in variants) {
+            trackSoundsMap[slot]?.let { continuationClips[it] = soundPoolTreck.load(this, resource, 1) }
+        }
 
     }
 
     private fun startSoundPlaybackWorker() {
         lifecycleScope.launch {
             while (isActive) {
-                // Codex: готовые записи сохраняют прежнюю паузу и приоритет перед ожидающими длинными фразами.
-                select {
-                    soundQueue.onReceive { playNavigationClip(it) }
-                    legacyAdvanceQueue.onReceive { if (!detailedAdvanceEnabled) playNavigationClip(it) }
-                    advanceQueue.onReceive { playAdvanceNotice(it) }
+                val beforeAdvance = firstPendingClipQueue(NavigationClipPriority.beforeAdvance)
+                when {
+                    beforeAdvance != null -> {
+                        if (separateSignalReady()) playNavigationClip(beforeAdvance.removeFirst())
+                    }
+                    standardAdvanceQueue.isNotEmpty() -> {
+                        if (separateSignalReady()) playStandardAdvanceClip(standardAdvanceQueue.removeFirst())
+                    }
+                    advanceQueue.isNotEmpty() -> playAdvanceNotice(advanceQueue.removeFirst())
+                    else -> {
+                        val afterAdvance = firstPendingClipQueue(NavigationClipPriority.afterAdvance)
+                        if (afterAdvance == null) audioEventsReady.receive()
+                        else if (separateSignalReady()) playNavigationClip(afterAdvance.removeFirst())
+                    }
                 }
             }
+        }
+    }
+
+    private fun firstPendingClipQueue(priorities: List<NavigationClipPriority>): ArrayDeque<Int>? =
+        priorities.firstNotNullOfOrNull { priority -> clipQueues.getValue(priority).takeIf { it.isNotEmpty() } }
+
+    private suspend fun separateSignalReady(): Boolean {
+        if (lastSpokenAdvance == null) return true
+        val finishedAt = lastSpeechFinishedAt ?: return true
+        val remaining = PAUSE_AFTER_DETAILED_ADVANCE_MILLIS - (SystemClock.elapsedRealtime() - finishedAt)
+        if (remaining <= 0) return true
+        // Сигнал остаётся в очереди, чтобы после паузы снова проверить приоритеты.
+        withTimeoutOrNull(remaining) { audioEventsReady.receive() }
+        return false
+    }
+
+    private fun publishAudioEvents(pendingAdvance: List<AdvanceNotice>) {
+        val clipsByPriority = pendingClips.groupBy { clipPriorities.getValue(it) }
+        pendingClips.clear()
+        for ((priority, clips) in clipsByPriority) {
+            clipQueues.getValue(priority).addAll(clips)
+        }
+        standardAdvanceQueue.addAll(pendingStandardAdvanceClips)
+        pendingStandardAdvanceClips.clear()
+        queueAdvanceWarnings(pendingAdvance)
+        audioEventsReady.trySend(Unit)
+    }
+
+    private suspend fun playStandardAdvanceClip(resource: Int) {
+        if (detailedAdvanceEnabled || gpsStatus != NavigationGpsStatus.AVAILABLE) return
+        val player = MediaPlayer.create(this, resource) ?: return
+        val result = CompletableDeferred<Unit>()
+        standardAdvancePlayback = result
+        try {
+            player.setOnCompletionListener { result.complete(Unit) }
+            player.setOnErrorListener { _, _, _ ->
+                result.complete(Unit)
+                true
+            }
+            player.start()
+            withTimeoutOrNull(player.duration.toLong() + 1500L) { result.await() }
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Не удалось воспроизвести стандартное предупреждение", e)
+        } finally {
+            standardAdvancePlayback = null
+            player.release()
         }
     }
 
     private suspend fun playNavigationClip(soundId: Int) {
         if (gpsStatus != NavigationGpsStatus.AVAILABLE) return
-        navigationSoundStream = soundPoolTreck.play(soundId, 1f, 1f, 1, 0, 1f)
+        val followUp = isSpeechContinuation()
+        val routeAtStart = routeRevision
+        val variant = if (followUp) continuationClips[soundId] else null
+        val variantStream = variant?.let { soundPoolTreck.play(it, 1f, 1f, 1, 0, 1f) } ?: 0
+        navigationSoundStream = if (variantStream != 0) variantStream
+            else soundPoolTreck.play(soundId, 1f, 1f, 1, 0, 1f)
+        val started = navigationSoundStream != 0
+        if (started) {
+            lastSpeechFinishedAt = null
+            lastSpokenAdvance = null
+        }
+        val isSpeech = soundId != trackSoundsMap[TAIL_CLEARANCE_SOUND_SLOT] && started
         delay(8.seconds)
-    }
-
-    private fun queueAdvanceWarning(id: Int, limit: AdvanceLimitation) {
-        if (id <= 0 || !limit.isValid()) return
-        val ahead = limit.metersAhead(distance)
-        val key = limit.oddDirection to id
-        if (ahead > 2100f) announcedAdvance.remove(key)
-        if (ahead > 0f && ahead <= 2000f && announcedAdvance.add(key)) {
-            advanceQueue.trySend(AdvanceNotice(limit, routeRevision))
+        if (isSpeech && routeRevision == routeAtStart && gpsStatus == NavigationGpsStatus.AVAILABLE &&
+            navigationSoundStream != 0
+        ) {
+            lastSpeechFinishedAt = SystemClock.elapsedRealtime()
         }
     }
 
-    private fun canPlayAdvance(notice: AdvanceNotice): Boolean =
+    // Codex: после паузы между отдельными событиями возвращаемся к базовой фразе.
+    private fun isSpeechContinuation(): Boolean = lastSpeechFinishedAt?.let {
+        SystemClock.elapsedRealtime() - it <= SPEECH_CONTINUATION_MILLIS
+    } ?: false
+
+    private fun collectAdvanceWarning(id: Int, limit: AdvanceLimitation, pending: MutableList<AdvanceNotice>) {
+        val key = limit.oddDirection to id
+        if (id <= 0 || limit.speed !in allowedSpeeds || !limit.isValid()) {
+            announcedAdvance.remove(key)
+            return
+        }
+        val ahead = limit.metersAhead(distance)
+        if (ahead > 2100f || announcedAdvance[key] != limit) announcedAdvance.remove(key)
+        if (ahead > 0f && ahead <= 2000f && announcedAdvance.putIfAbsent(key, limit) == null) {
+            pending.add(AdvanceNotice(id, limit, routeRevision))
+        }
+    }
+
+    private fun queueAdvanceWarnings(pending: List<AdvanceNotice>) {
+        if (pending.isEmpty()) return
+        val byStart = pending.groupBy { it.limitation.startKm to it.limitation.startPicket }
+        for (group in byStart.values.sortedBy { it.first().limitation.metersAhead(distance) }) {
+            for ((index, notice) in group.withIndex()) {
+                advanceQueue.addLast(notice.copy(startsSharedPoint = index == 0 && group.size > 1))
+            }
+        }
+    }
+
+    private fun isCurrentAdvanceNotice(notice: AdvanceNotice): Boolean =
         gpsStatus == NavigationGpsStatus.AVAILABLE && detailedAdvanceEnabled && hasAdvanceRoutePosition &&
             notice.routeRevision == routeRevision &&
             notice.limitation.oddDirection == (SharedPref.getValue(baseContext) != 0) &&
-            notice.limitation.metersAhead(distance) in 1f..2100f
+            announcedAdvance[notice.limitation.oddDirection to notice.id] == notice.limitation
 
-    private suspend fun playAdvanceNotice(notice: AdvanceNotice) = coroutineScope {
-        if (!canPlayAdvance(notice)) return@coroutineScope
+    private suspend fun playAdvanceNotice(notice: AdvanceNotice) {
+        if (!isCurrentAdvanceNotice(notice) || notice.limitation.metersAhead(distance) !in 1f..2100f) return
         val voice = advanceVoice ?: OfflineLimitationVoice(applicationContext).also { advanceVoice = it }
-        val parts = notice.limitation.speechParts()
-        var speedSpoken = notice.speedSpoken
-        var audioStarted = notice.audioStarted
-        val speech = async {
-            if (!speedSpoken) {
-                if (!voice.speak(parts.speed) { audioStarted = true }) return@async false
-                speedSpoken = true
-                // Codex: после объявления скорости выдерживаем паузу 500 мс.
-                delay(500.milliseconds)
-            }
-            if (!canPlayAdvance(notice)) return@async false
-            voice.speak(parts.section) { audioStarted = true }
-        }
-        // Codex: после штатного сообщения продолжаем с места действия, если скорость уже прозвучала.
-        select {
-            speech.onAwait { spoken ->
-                if (!spoken && !audioStarted && canPlayAdvance(notice)) {
-                    Log.d(TAG, "Подробная речь не началась, используем короткое предупреждение")
-                    advanceClipId(notice.limitation.speed)?.let { playNavigationClip(it) }
-                }
-            }
-            soundQueue.onReceive { clip ->
-                speech.cancelAndJoin()
-                if (canPlayAdvance(notice)) {
-                    advanceQueue.trySend(notice.copy(speedSpoken = speedSpoken, audioStarted = audioStarted))
-                }
-                playNavigationClip(clip)
-            }
+        val previous = if (isSpeechContinuation()) lastSpokenAdvance else null
+        val continuesKilometer = previous != null && previous.startKm == notice.limitation.startKm &&
+            previous.oddDirection == notice.limitation.oddDirection
+        val continuationIndex = if (continuesKilometer) sameKilometerContinuations else 0
+        val parts = notice.limitation.speechParts(previous, notice.startsSharedPoint, continuationIndex)
+        lastSpeechFinishedAt = null
+        lastSpokenAdvance = null
+        // Рабочий цикл выбирает следующий сигнал после обеих частей фразы.
+        if (!voice.speak(parts.speed)) return
+        delay(250.milliseconds)
+        if (!isCurrentAdvanceNotice(notice) || !voice.speak(parts.section)) return
+        if (isCurrentAdvanceNotice(notice)) {
+            lastSpokenAdvance = notice.limitation
+            sameKilometerContinuations = if (continuesKilometer) continuationIndex + 1 else 0
+            lastSpeechFinishedAt = SystemClock.elapsedRealtime()
         }
     }
 
-    private fun clearAdvanceSpeech() {
+    private fun clearAdvanceWarnings() {
+        lastSpeechFinishedAt = null
+        lastSpokenAdvance = null
         advanceVoice?.stop()
-        // Codex: извлекаем ожидающие сообщения без ожидания новых.
-        while (true) {
-            if (advanceQueue.tryReceive().isFailure) break
+        standardAdvancePlayback?.complete(Unit)
+        pendingStandardAdvanceClips.clear()
+        for (notice in advanceQueue) {
+            announcedAdvance.remove(notice.limitation.oddDirection to notice.id, notice.limitation)
         }
-        while (true) {
-            if (legacyAdvanceQueue.tryReceive().isFailure) break
-        }
+        advanceQueue.clear()
+        standardAdvanceQueue.clear()
+    }
+
+    private fun clearAdvanceAndTailSounds() {
+        clearAdvanceWarnings()
+        pendingClips.clear()
+        clipQueues.values.forEach { it.clear() }
+        audioEventsReady.trySend(Unit)
     }
 
     private val locCallback = object : LocationCallback() {
@@ -609,15 +761,32 @@ class MyLocationService : LifecycleService() {
         try {
             val tone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
             alarmTone = tone
+            maximizeNavigationAlarmVolume()
             if (tone.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, ALARM_DURATION_MILLIS)) {
                 Log.i(TAG, "Запущен сигнал тревоги навигации")
+                alarmHandler.postDelayed(::stopNavigationAlarm, ALARM_DURATION_MILLIS.toLong() + 200)
             } else {
                 Log.w(TAG, "Android не запустил сигнал тревоги")
+                stopNavigationAlarm()
             }
-            alarmHandler.postDelayed(::stopNavigationAlarm, ALARM_DURATION_MILLIS.toLong() + 200)
         } catch (e: RuntimeException) {
             Log.w(TAG, "Не удалось воспроизвести сигнал тревоги", e)
             stopNavigationAlarm()
+        }
+    }
+
+    private fun maximizeNavigationAlarmVolume() {
+        val audioManager = getSystemService(AudioManager::class.java) ?: return
+        val stream = AudioManager.STREAM_ALARM
+        if (audioManager.isVolumeFixed) return
+        val previous = audioManager.getStreamVolume(stream)
+        val maximum = audioManager.getStreamMaxVolume(stream)
+        if (previous >= maximum) return
+        try {
+            audioManager.setStreamVolume(stream, maximum, 0)
+            alarmVolumeBeforePlayback = previous
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Android не разрешил поднять громкость будильника", e)
         }
     }
 
@@ -625,6 +794,17 @@ class MyLocationService : LifecycleService() {
         alarmHandler.removeCallbacksAndMessages(null)
         alarmTone?.release()
         alarmTone = null
+        val previous = alarmVolumeBeforePlayback ?: return
+        alarmVolumeBeforePlayback = null
+        val audioManager = getSystemService(AudioManager::class.java) ?: return
+        val stream = AudioManager.STREAM_ALARM
+        // Если громкость изменили во время сигнала, оставляем выбранный уровень.
+        if (audioManager.getStreamVolume(stream) != audioManager.getStreamMaxVolume(stream)) return
+        try {
+            audioManager.setStreamVolume(stream, previous, 0)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Android не разрешил восстановить громкость будильника", e)
+        }
     }
 
     private fun hasPreciseLocation(): Boolean =
@@ -671,11 +851,8 @@ class MyLocationService : LifecycleService() {
             recoveringSession = false
         } else if (status != NavigationGpsStatus.WAITING) {
             if (navigationSoundStream != 0) soundPoolTreck.stop(navigationSoundStream)
-            // Codex: убираем ожидающие записи, не дожидаясь новых.
-            while (true) {
-                if (soundQueue.tryReceive().isFailure) break
-            }
-            clearAdvanceSpeech()
+            navigationSoundStream = 0
+            clearAdvanceAndTailSounds()
             if (!alarmRaisedForLoss) {
                 alarmRaisedForLoss = true
                 playNavigationAlarm()
@@ -711,30 +888,35 @@ class MyLocationService : LifecycleService() {
                         latitude = currentLocation.latitude
                         longitude = currentLocation.longitude
                     }
-                    var minDistance = 10000f
-                    var distanceIndex = 0
-
-                    for (i in distanceKmList.indices){
-                        val pointLoc = Location("").apply {
-                            latitude = distanceKmList[i].lat
-                            longitude = distanceKmList[i].lon
-                        }
-                        val dist = mLoc.distanceTo(pointLoc)
-                        if (dist < 2000){
-                            if (minDistance > dist){
-                                minDistance = dist
-                                distanceIndex = i
+                    val pointLoc = Location("")
+                    val distanceTo = { latitude: Double, longitude: Double ->
+                        pointLoc.latitude = latitude
+                        pointLoc.longitude = longitude
+                        mLoc.distanceTo(pointLoc)
+                    }
+                    val indexed = longTrack
+                    val matchedDistance = if (indexed == null) {
+                        nearestOrdinaryTrackDistance(distanceTo)
+                    } else {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                indexed.nearestDistance(mLoc.latitude, mLoc.longitude, distanceTo)
                             }
+                        } catch (e: IOException) {
+                            Log.e("MyLocationService", "Could not read long route", e)
+                            null
                         }
                     }
-
-                    val matchedRoute = minDistance < 2000
+                    if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
+                    val matchedRoute = matchedDistance != null
                     hasAdvanceRoutePosition = matchedRoute
-                    if (matchedRoute) {
-                        distance = distanceKmList[distanceIndex].distKm
+                    if (longTrackSelected && !matchedRoute) continue
+                    if (matchedDistance != null) {
+                        distance = matchedDistance
                         Log.d("MyLog", "distance: $distance")
                     }
                     val useDetailedAdvance = matchedRoute && detailedAdvanceEnabled
+                    val pendingAdvance = mutableListOf<AdvanceNotice>()
 
                     // Codex: предыдущий запрос не должен влиять на следующую точку GPS.
                     brakeAnnouncementRequested = false
@@ -1084,6 +1266,7 @@ class MyLocationService : LifecycleService() {
                         val savedLimitationIds = dataListLimitationsNechet.mapTo(hashSetOf()) { it.idNechet }
                         activeLimitations = activeLimitations.filter { it.idService in savedLimitationIds }
                         deletedIds.retainAll(savedLimitationIds)
+                        announcedAdvance.keys.removeAll { (odd, id) -> odd && (id !in savedLimitationIds || id in deletedIds) }
 
                         uslNechet = SharedPref.getValueUsl(baseContext).toFloat()
                         sumCalculateUslNechet = (uslNechet * 14) + 50
@@ -1109,13 +1292,14 @@ class MyLocationService : LifecycleService() {
                             }
 
                             myLimitation.add(faktNachKmNechet + 2000)
-                            if (useDetailedAdvance && speedNechet in allowedSpeeds && idNechet !in deletedIds) {
-                                queueAdvanceWarning(
+                            if (useDetailedAdvance && idNechet !in deletedIds) {
+                                collectAdvanceWarning(
                                     idNechet,
                                     AdvanceLimitation(
                                         speedNechet, titleStartNechet, piketStartNechet, titleFinishNechet,
                                         piketFinishNechet, oddDirection = true
-                                    )
+                                    ),
+                                    pendingAdvance
                                 )
                             }
 
@@ -1953,6 +2137,7 @@ class MyLocationService : LifecycleService() {
                         val savedLimitationIds = dataListLimitationsChet.mapTo(hashSetOf()) { it.idChet }
                         activeLimitations = activeLimitations.filter { it.idService in savedLimitationIds }
                         deletedIds.retainAll(savedLimitationIds)
+                        announcedAdvance.keys.removeAll { (odd, id) -> !odd && (id !in savedLimitationIds || id in deletedIds) }
 
                         uslChet = SharedPref.getValueUsl(baseContext).toFloat()
                         sumCalculateUslChet = (uslChet * 14) + 50
@@ -1980,13 +2165,14 @@ class MyLocationService : LifecycleService() {
                             }
 
                             myLimitation.add(faktNachKmChet - 2000)
-                            if (useDetailedAdvance && speedChet in allowedSpeeds && idChet !in deletedIds) {
-                                queueAdvanceWarning(
+                            if (useDetailedAdvance && idChet !in deletedIds) {
+                                collectAdvanceWarning(
                                     idChet,
                                     AdvanceLimitation(
                                         speedChet, titleStartChet, piketStartChet, titleFinishChet,
                                         piketFinishChet, oddDirection = false
-                                    )
+                                    ),
+                                    pendingAdvance
                                 )
                             }
 
@@ -2485,6 +2671,8 @@ class MyLocationService : LifecycleService() {
 
                     }
 
+                    publishAudioEvents(pendingAdvance)
+
                     // Codex: Публикуем километр и пикет, рассчитанные для текущей точки.
                     SharedPref.setValueNotification(baseContext, "км: $kmDistance пк: $pkDistance")
                     publishNavigationNotification()
@@ -2515,7 +2703,8 @@ class MyLocationService : LifecycleService() {
                     geoPointsTrack,
                     activeLimitationsSnapshot.toMutableList(),
                     tvKmPkList,
-                    navigationSessionId
+                    navigationSessionId,
+                    longRouteReference,
                 )
                 Log.d("MyLog156", "Сервис отправляет размер списка: ${activeLimitationsSnapshot.size}")
                 sendLocData(locModel)
@@ -3505,7 +3694,7 @@ class MyLocationService : LifecycleService() {
                                             if (faktStartKmChet == itemPantograph800) {
 
                                                 val soundId = trackSoundsMap[11]!!
-                                                soundQueue.trySend(soundId)
+                                                pendingClips.add(soundId)
 
                                                 Log.d("MyLog2", "Озвучиваем Опускание токоприёмника ближе к цели!")
 
@@ -4038,7 +4227,7 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmChet == itemPantographsList) {
 
                                                                     val soundId = trackSoundsMap[11]!!
-                                                                    soundQueue.trySend(soundId)
+                                                                    pendingClips.add(soundId)
 
                                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -4563,7 +4752,7 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemPantographsList) {
 
                                                                 val soundId = trackSoundsMap[11]!!
-                                                                soundQueue.trySend(soundId)
+                                                                pendingClips.add(soundId)
 
                                                                 Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -5092,7 +5281,7 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemBrakesList) {
 
                                                                 val soundId = trackSoundsMap[11]!!
-                                                                soundQueue.trySend(soundId)
+                                                                pendingClips.add(soundId)
 
                                                                 Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -5621,7 +5810,7 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemPantographsList) {
 
                                                                 val soundId = trackSoundsMap[11]!!
-                                                                soundQueue.trySend(soundId)
+                                                                pendingClips.add(soundId)
 
                                                                 Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -6144,7 +6333,7 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemPantographsList) {
 
                                                                 val soundId = trackSoundsMap[11]!!
-                                                                soundQueue.trySend(soundId)
+                                                                pendingClips.add(soundId)
 
                                                                 Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -6682,7 +6871,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemLimitationsList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -7219,7 +7408,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemBrakesList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -7755,7 +7944,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemPantographsList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -8301,7 +8490,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemMyPrev400List) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -8857,7 +9046,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemLimitationsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -9408,7 +9597,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemBrakesList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -9958,7 +10147,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemPantographsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -10520,7 +10709,7 @@ class MyLocationService : LifecycleService() {
                                                     faktStartKmChet == itemOgranichenieList) {
 
                                                     val soundId = trackSoundsMap[11]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -11061,7 +11250,7 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemPantographsList) {
 
                                                                 val soundId = trackSoundsMap[11]!!
-                                                                soundQueue.trySend(soundId)
+                                                                pendingClips.add(soundId)
 
                                                                 Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -11600,7 +11789,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemBrakesList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -12143,7 +12332,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemPantographsList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -12680,7 +12869,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemPantographsList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -13232,7 +13421,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemLimitationsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -13783,7 +13972,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemBrakesList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -14333,7 +14522,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemPantographsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -14895,7 +15084,7 @@ class MyLocationService : LifecycleService() {
                                                     faktStartKmChet == itemMyPrev400List) {
 
                                                     val soundId = trackSoundsMap[11]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -15446,7 +15635,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemPantographsList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -16015,7 +16204,7 @@ class MyLocationService : LifecycleService() {
                                                     faktStartKmChet == itemLimitationsList) {
 
                                                     val soundId = trackSoundsMap[11]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -16576,7 +16765,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemBrakesList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -17133,7 +17322,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemPantographsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -17684,7 +17873,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemPantographsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -18246,7 +18435,7 @@ class MyLocationService : LifecycleService() {
                                                     faktStartKmChet == itemBrakesList) {
 
                                                     val soundId = trackSoundsMap[11]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -18813,7 +19002,7 @@ class MyLocationService : LifecycleService() {
                                                     faktStartKmChet == itemPantographsList) {
 
                                                     val soundId = trackSoundsMap[11]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -19951,7 +20140,7 @@ class MyLocationService : LifecycleService() {
                                                             Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 2")
 
                                                             val soundId = trackSoundsMap[23]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             for (custom in customField700) {
                                                                 if (faktStartKmChet + 100 == custom) {
@@ -20040,7 +20229,7 @@ class MyLocationService : LifecycleService() {
                                                         Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 31")
 
                                                         val soundId = trackSoundsMap[23]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         for (custom in customField700) {
                                                             if (faktStartKmChet + 100 == custom) {
@@ -20131,7 +20320,7 @@ class MyLocationService : LifecycleService() {
                                                         Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 32")
 
                                                         val soundId = trackSoundsMap[23]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         for (custom in customField700) {
                                                             if (faktStartKmChet + 100 == custom) {
@@ -20222,7 +20411,7 @@ class MyLocationService : LifecycleService() {
                                                         Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 156")
 
                                                         val soundId = trackSoundsMap[23]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         for (custom in customField700) {
                                                             if (faktStartKmChet + 100 == custom) {
@@ -20311,7 +20500,7 @@ class MyLocationService : LifecycleService() {
                                                     Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 3")
 
                                                     val soundId = trackSoundsMap[23]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     for (custom in customField700) {
                                                         if (faktStartKmChet + 100 == custom) {
@@ -20404,7 +20593,7 @@ class MyLocationService : LifecycleService() {
                                                     Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 4")
 
                                                     val soundId = trackSoundsMap[23]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     for (custom in customField700) {
                                                         if (faktStartKmChet + 100 == custom) {
@@ -20495,7 +20684,7 @@ class MyLocationService : LifecycleService() {
                                                     Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 5")
 
                                                     val soundId = trackSoundsMap[23]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     for (custom in customField700) {
                                                         if (faktStartKmChet + 100 == custom) {
@@ -20586,7 +20775,7 @@ class MyLocationService : LifecycleService() {
                                                 Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 1")
 
                                                 val soundId = trackSoundsMap[23]!!
-                                                soundQueue.trySend(soundId)
+                                                pendingClips.add(soundId)
 
                                                 for (custom in customField700) {
                                                     if (faktStartKmChet + 100 == custom) {
@@ -21072,7 +21261,7 @@ class MyLocationService : LifecycleService() {
                                                     Log.d("MyLog100", "Озвучиваем Торможение! 101")
 
                                                     val soundId = trackSoundsMap[12]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     for (custom in customField700) {
                                                         if (faktStartKmChet + 100 == custom) {
@@ -21154,7 +21343,7 @@ class MyLocationService : LifecycleService() {
                                                 Log.d("MyLog100", "Озвучиваем Опускание! 102")
 
                                                 val soundId = trackSoundsMap[12]!!
-                                                soundQueue.trySend(soundId)
+                                                pendingClips.add(soundId)
 
                                                 for (custom in customField700) {
                                                     if (faktStartKmChet + 100 == custom) {
@@ -21239,7 +21428,7 @@ class MyLocationService : LifecycleService() {
                                                 Log.d("MyLog100", "Озвучиваем Опускание! 103")
 
                                                 val soundId = trackSoundsMap[13]!!
-                                                soundQueue.trySend(soundId)
+                                                pendingClips.add(soundId)
 
                                                 for (custom in customField700) {
                                                     if (faktStartKmChet + 100 == custom) {
@@ -22033,7 +22222,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemBrakesList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание токоприёмника ближе к цели!")
 
@@ -22112,7 +22301,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemPantographList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание токоприёмника ближе к цели!")
 
@@ -22191,7 +22380,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemPantographList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание токоприёмника ближе к цели!")
 
@@ -23677,7 +23866,7 @@ class MyLocationService : LifecycleService() {
                                             if (faktStartKmNechet == itemPantograph800) {
 
                                                 val soundId = trackSoundsMap[11]!!
-                                                soundQueue.trySend(soundId)
+                                                pendingClips.add(soundId)
 
                                                 Log.d("MyLog2", "Озвучиваем Опускание токоприёмника ближе к цели!")
 
@@ -24210,7 +24399,7 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmNechet == itemPantographsList) {
 
                                                                     val soundId = trackSoundsMap[11]!!
-                                                                    soundQueue.trySend(soundId)
+                                                                    pendingClips.add(soundId)
 
                                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -24735,7 +24924,7 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemPantographsList) {
 
                                                                 val soundId = trackSoundsMap[11]!!
-                                                                soundQueue.trySend(soundId)
+                                                                pendingClips.add(soundId)
 
                                                                 Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -25264,7 +25453,7 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemBrakesList) {
 
                                                                 val soundId = trackSoundsMap[11]!!
-                                                                soundQueue.trySend(soundId)
+                                                                pendingClips.add(soundId)
 
                                                                 Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -25793,7 +25982,7 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemPantographsList) {
 
                                                                 val soundId = trackSoundsMap[11]!!
-                                                                soundQueue.trySend(soundId)
+                                                                pendingClips.add(soundId)
 
                                                                 Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -26316,7 +26505,7 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemPantographsList) {
 
                                                                 val soundId = trackSoundsMap[11]!!
-                                                                soundQueue.trySend(soundId)
+                                                                pendingClips.add(soundId)
 
                                                                 Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -26854,7 +27043,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemLimitationsList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -27391,7 +27580,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemBrakesList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -27927,7 +28116,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemPantographsList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -28473,7 +28662,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemMyPrev400List) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -29029,7 +29218,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemLimitationsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -29579,7 +29768,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemBrakesList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -30129,7 +30318,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemPantographsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -30689,7 +30878,7 @@ class MyLocationService : LifecycleService() {
                                                     faktStartKmNechet == itemOgranichenieList) {
 
                                                     val soundId = trackSoundsMap[11]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -31229,7 +31418,7 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemPantographsList) {
 
                                                                 val soundId = trackSoundsMap[11]!!
-                                                                soundQueue.trySend(soundId)
+                                                                pendingClips.add(soundId)
 
                                                                 Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -31768,7 +31957,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemBrakesList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -32311,7 +32500,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemPantographsList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -32848,7 +33037,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemPantographsList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -33400,7 +33589,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemLimitationsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -33951,7 +34140,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemBrakesList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -34501,7 +34690,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemPantographsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -35061,7 +35250,7 @@ class MyLocationService : LifecycleService() {
                                                     faktStartKmNechet == itemMyPrev400List) {
 
                                                     val soundId = trackSoundsMap[11]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -35611,7 +35800,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemPantographsList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -36179,7 +36368,7 @@ class MyLocationService : LifecycleService() {
                                                     faktStartKmNechet == itemLimitationsList) {
 
                                                     val soundId = trackSoundsMap[11]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -36740,7 +36929,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemBrakesList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -37297,7 +37486,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemPantographsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -37848,7 +38037,7 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemPantographsList) {
 
                                                         val soundId = trackSoundsMap[11]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -38408,7 +38597,7 @@ class MyLocationService : LifecycleService() {
                                                     faktStartKmNechet == itemBrakesList) {
 
                                                     val soundId = trackSoundsMap[11]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -38972,7 +39161,7 @@ class MyLocationService : LifecycleService() {
                                                     faktStartKmNechet == itemPantographsList) {
 
                                                     val soundId = trackSoundsMap[11]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     Log.d("MyLog2", "Озвучиваем Опускание ближе к цели")
 
@@ -40105,7 +40294,7 @@ class MyLocationService : LifecycleService() {
                                                             Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 2")
 
                                                             val soundId = trackSoundsMap[23]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             for (custom in customField700) {
                                                                 if (faktStartKmNechet - 100 == custom) {
@@ -40194,7 +40383,7 @@ class MyLocationService : LifecycleService() {
                                                         Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 31")
 
                                                         val soundId = trackSoundsMap[23]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         for (custom in customField700) {
                                                             if (faktStartKmNechet - 100 == custom) {
@@ -40285,7 +40474,7 @@ class MyLocationService : LifecycleService() {
                                                         Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 32")
 
                                                         val soundId = trackSoundsMap[23]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         for (custom in customField700) {
                                                             if (faktStartKmNechet - 100 == custom) {
@@ -40376,7 +40565,7 @@ class MyLocationService : LifecycleService() {
                                                         Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 156")
 
                                                         val soundId = trackSoundsMap[23]!!
-                                                        soundQueue.trySend(soundId)
+                                                        pendingClips.add(soundId)
 
                                                         for (custom in customField700) {
                                                             if (faktStartKmNechet - 100 == custom) {
@@ -40465,7 +40654,7 @@ class MyLocationService : LifecycleService() {
                                                     Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 3")
 
                                                     val soundId = trackSoundsMap[23]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     for (custom in customField700) {
                                                         if (faktStartKmNechet - 100 == custom) {
@@ -40558,7 +40747,7 @@ class MyLocationService : LifecycleService() {
                                                     Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 4")
 
                                                     val soundId = trackSoundsMap[23]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     for (custom in customField700) {
                                                         if (faktStartKmNechet - 100 == custom) {
@@ -40649,7 +40838,7 @@ class MyLocationService : LifecycleService() {
                                                     Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 5")
 
                                                     val soundId = trackSoundsMap[23]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     for (custom in customField700) {
                                                         if (faktStartKmNechet - 100 == custom) {
@@ -40740,7 +40929,7 @@ class MyLocationService : LifecycleService() {
                                                 Log.d("MyLog1", "Озвучивание превышения скорости за 400 метров! 1")
 
                                                 val soundId = trackSoundsMap[23]!!
-                                                soundQueue.trySend(soundId)
+                                                pendingClips.add(soundId)
 
                                                 for (custom in customField700) {
                                                     if (faktStartKmNechet - 100 == custom) {
@@ -41183,7 +41372,7 @@ class MyLocationService : LifecycleService() {
                                                     Log.d("MyLog", "Озвучиваем Опускание! 21")
 
                                                     val soundId = trackSoundsMap[12]!!
-                                                    soundQueue.trySend(soundId)
+                                                    pendingClips.add(soundId)
 
                                                     for (custom in customField700) {
                                                         if (faktStartKmNechet - 100 == custom) {
@@ -41264,7 +41453,7 @@ class MyLocationService : LifecycleService() {
                                                 Log.d("MyLog100", "Озвучиваем Опускание! 102")
 
                                                 val soundId = trackSoundsMap[12]!!
-                                                soundQueue.trySend(soundId)
+                                                pendingClips.add(soundId)
 
                                                 for (custom in customField700) {
                                                     if (faktStartKmNechet - 100 == custom) {
@@ -41349,7 +41538,7 @@ class MyLocationService : LifecycleService() {
                                                 Log.d("MyLog100", "Озвучиваем Опускание! 103")
 
                                                 val soundId = trackSoundsMap[13]!!
-                                                soundQueue.trySend(soundId)
+                                                pendingClips.add(soundId)
 
                                                 for (custom in customField700) {
                                                     if (faktStartKmNechet - 100 == custom) {
@@ -42143,7 +42332,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemBrakesList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание токоприёмника ближе к цели!")
 
@@ -42222,7 +42411,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemPantographList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание токоприёмника ближе к цели!")
 
@@ -42301,7 +42490,7 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemPantographList) {
 
                                                             val soundId = trackSoundsMap[11]!!
-                                                            soundQueue.trySend(soundId)
+                                                            pendingClips.add(soundId)
 
                                                             Log.d("MyLog2", "Озвучиваем Опускание токоприёмника ближе к цели!")
 
@@ -43284,55 +43473,55 @@ class MyLocationService : LifecycleService() {
                 Log.d("MyLog24", "playSound = Нейтральная вставка")
 
                 val soundId = trackSoundsMap[1]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
 
             }
             "Посадка бригады" -> {
 
                 Log.d("MyLog24", "playSound = Посадка бригады")
                 val soundId = trackSoundsMap[2]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
 
             }
             "Высадка бригады" -> {
 
                 Log.d("MyLog24", "playSound = Высадка бригады")
                 val soundId = trackSoundsMap[3]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
 
             }
             "Включите саут" -> {
 
                 Log.d("MyLog24", "playSound = Включите саут")
                 val soundId = trackSoundsMap[4]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
 
             }
             "Выключите саут" -> {
 
                 Log.d("MyLog24", "playSound = Выключите саут")
                 val soundId = trackSoundsMap[5]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
 
             }
             "Впереди блокпост" -> {
 
                 Log.d("MyLog24", "playSound = Впереди блокпост")
                 val soundId = trackSoundsMap[6]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
 
             }
             "Правильность пути" -> {
 
                 Log.d("MyLog24", "playSound = Правильность пути")
                 val soundId = trackSoundsMap[7]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
             }
             "Переезд" -> {
 
                 Log.d("MyLog24", "playSound = Переезд")
                 val soundId = trackSoundsMap[8]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
             }
         }
     }
@@ -43350,7 +43539,7 @@ class MyLocationService : LifecycleService() {
         }
         trackSoundsMap[soundKey]?.let { soundId ->
             Log.d("MyLog158", "Озвучиваем: $type")
-            soundQueue.trySend(soundId)
+            pendingClips.add(soundId)
         }
     }
 
@@ -43359,47 +43548,47 @@ class MyLocationService : LifecycleService() {
         when (isOgranichenie) {
             15 -> {
                 val soundId = trackSoundsMap[14]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
                 isOgranichenie = 0
             }
             25 -> {
                 val soundId = trackSoundsMap[15]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
                 isOgranichenie = 0
             }
             40 -> {
                 val soundId = trackSoundsMap[16]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
                 isOgranichenie = 0
             }
             50 -> {
                 val soundId = trackSoundsMap[17]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
                 isOgranichenie = 0
             }
             55 -> {
                 val soundId = trackSoundsMap[18]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
                 isOgranichenie = 0
             }
             60 -> {
                 val soundId = trackSoundsMap[19]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
                 isOgranichenie = 0
             }
             65 -> {
                 val soundId = trackSoundsMap[20]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
                 isOgranichenie = 0
             }
             70 -> {
                 val soundId = trackSoundsMap[21]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
                 isOgranichenie = 0
             }
             75 -> {
                 val soundId = trackSoundsMap[22]!!
-                soundQueue.trySend(soundId)
+                pendingClips.add(soundId)
                 isOgranichenie = 0
             }
         }
@@ -43409,23 +43598,7 @@ class MyLocationService : LifecycleService() {
     private fun soundVoice2000() {
         if (detailedAdvanceEnabled) return
         val limit = dataListArray.firstOrNull() ?: return
-        advanceClipId(limit.speed)?.let { legacyAdvanceQueue.trySend(it) }
-    }
-
-    private fun advanceClipId(speed: Int): Int? {
-        val slot = when (speed) {
-            15 -> 24
-            25 -> 25
-            40 -> 26
-            50 -> 27
-            55 -> 28
-            60 -> 29
-            65 -> 30
-            70 -> 31
-            75 -> 32
-            else -> return null
-        }
-        return trackSoundsMap[slot]
+        standardAdvanceResources[limit.speed]?.let { pendingStandardAdvanceClips.add(it) }
     }
 
 
@@ -43441,8 +43614,7 @@ class MyLocationService : LifecycleService() {
 
         if (isEnd) {
 
-            val soundId = trackSoundsMap[33]!!
-            soundQueue.trySend(soundId)
+            trackSoundsMap[TAIL_CLEARANCE_SOUND_SLOT]?.let { pendingClips.add(it) }
 
             isEnd = false
             myEndLimitationSound.clear()
@@ -43489,8 +43661,12 @@ class MyLocationService : LifecycleService() {
         locationUpdates.cancel()
         advanceVoice?.close()
         advanceVoice = null
-        advanceQueue.cancel()
-        legacyAdvanceQueue.cancel()
+        audioEventsReady.cancel()
+        advanceQueue.clear()
+        standardAdvanceQueue.clear()
+        standardAdvancePlayback?.complete(Unit)
+        navigationPreferences.unregisterOnSharedPreferenceChangeListener(advanceModeListener)
+        clipQueues.values.forEach { it.clear() }
         soundPoolTreck.release()
 
         // Codex: При остановке сервиса очищаем список ограничений.
@@ -43513,6 +43689,9 @@ class MyLocationService : LifecycleService() {
 
     companion object{
         private const val TAG = "MyLocationService"
+        private const val SPEECH_CONTINUATION_MILLIS = 1000L
+        private const val PAUSE_AFTER_DETAILED_ADVANCE_MILLIS = 6000L
+        private const val TAIL_CLEARANCE_SOUND_SLOT = 33
         private const val DETAILED_ADVANCE_KEY = "detailed_advance_warning"
         private const val SESSION_ROUTE = "active_route_id"
         private const val NO_SESSION = -1

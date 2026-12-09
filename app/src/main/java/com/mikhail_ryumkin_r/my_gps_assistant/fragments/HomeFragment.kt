@@ -32,6 +32,7 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.mikhail_ryumkin_r.my_gps_assistant.MainActivity
 import com.mikhail_ryumkin_r.my_gps_assistant.MainApp
@@ -41,15 +42,24 @@ import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationMod
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MyLocationService
 import com.mikhail_ryumkin_r.my_gps_assistant.mainViewModels.MainViewModel
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.DialogManager
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.checkPermission
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import com.mikhail_ryumkin_r.my_gps_assistant.BuildConfig
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
+import org.osmdroid.events.MapListener
+import org.osmdroid.events.ScrollEvent
+import org.osmdroid.events.ZoomEvent
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
@@ -59,13 +69,27 @@ import kotlin.text.toDouble
 
 @Suppress("DEPRECATION")
 class HomeFragment : Fragment() {
-    private var polyline = Polyline()
+    private var routeOverlays = emptyList<Polyline>()
     private var isServiceRunning = false
     private lateinit var pLauncher: ActivityResultLauncher<Array<String>>
     // Codex: у каждой строки ограничения собственный индикатор проезда.
     private val limitationsAdapter = ActiveLimitationsAdapter()
     // Codex: Для каждого загруженного маршрута используется отдельный список точек.
     private var displayedRoutePoints: List<GeoPoint>? = null
+    private var longRouteReference: String? = null
+    private var longRouteIndex: LongTrack? = null
+    private var routeRenderJob: Job? = null
+    private val routeMapListener = object : MapListener {
+        override fun onScroll(event: ScrollEvent): Boolean {
+            renderLongRoute()
+            return false
+        }
+
+        override fun onZoom(event: ZoomEvent): Boolean {
+            renderLongRoute()
+            return false
+        }
+    }
     private lateinit var mLocOverlay: MyLocationNewOverlay
 
     @SuppressLint("UseSwitchCompatOrMaterialCode")
@@ -89,6 +113,14 @@ class HomeFragment : Fragment() {
     override fun onDestroyView() {
         // Codex: принимаем события GPS только пока существует экран.
         LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(receiver)
+        binding.map.removeMapListener(routeMapListener)
+        routeRenderJob?.cancel()
+        routeRenderJob = null
+        binding.map.overlays.removeAll(routeOverlays.toSet())
+        routeOverlays = emptyList()
+        displayedRoutePoints = null
+        longRouteReference = null
+        longRouteIndex = null
         binding.activeLimitations.adapter = null
         super.onDestroyView()
     }
@@ -127,6 +159,8 @@ class HomeFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        binding.map.addMapListener(routeMapListener)
+        binding.map.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> renderLongRoute() }
         setOnClicks()
         checkServiceState()
         registerLocReceiver()
@@ -136,6 +170,11 @@ class HomeFragment : Fragment() {
         locationUpdate()
         // Codex: Передаём вновь выбранный маршрут работающему сервису.
         model.currentTrack.observe(viewLifecycleOwner) { track ->
+            if (LongTrack.fileFor(requireContext().filesDir, track.geoPoints) != null) {
+                updatePolyline(arrayListOf(), track.geoPoints)
+            } else if (longRouteReference != null) {
+                updatePolyline(arrayListOf())
+            }
             if (isServiceRunning && (activity as? MainActivity)?.isStartupReady != false) {
                 sendRouteToService(track.id)
             }
@@ -250,11 +289,9 @@ class HomeFragment : Fragment() {
     }
 
     private suspend fun centerLocation() = withContext(Dispatchers.Main){
-        val mLocProvider = GpsMyLocationProvider(activity)
-        val mLocOverlay = MyLocationNewOverlay(mLocProvider, binding.map)
+        if (!::mLocOverlay.isInitialized || mLocOverlay !in binding.map.overlays) getTrack()
         mLocOverlay.enableMyLocation()
         mLocOverlay.enableFollowLocation()
-        binding.map.overlays.add(mLocOverlay)
     }
 
     @SuppressLint("DefaultLocale", "UseKtx")
@@ -268,7 +305,7 @@ class HomeFragment : Fragment() {
             tvDistance.text = distance
             tvKmPk.text = kmPk
             tvSpeed.text = speed
-            updatePolyline(it.geoPointsTrack)
+            updatePolyline(it.geoPointsTrack, it.longRouteReference)
 
             activeLimitations.isVisible = it.listOgrFakt.isNotEmpty()
             tvNoLimitations.isVisible = it.listOgrFakt.isEmpty()
@@ -342,6 +379,12 @@ class HomeFragment : Fragment() {
     private fun startLocService() {
         sendRouteToService(model.currentTrack.value?.id)
         binding.fStartStop.setImageResource(R.drawable.is_stop)
+        binding.map.isVisible = true
+        model.currentTrack.value?.let { track ->
+            if (LongTrack.fileFor(requireContext().filesDir, track.geoPoints) != null) {
+                updatePolyline(arrayListOf(), track.geoPoints)
+            }
+        }
 
         switch.isVisible = switch.isGone
         binding.fCenter.isGone = binding.fCenter.isVisible
@@ -435,24 +478,78 @@ class HomeFragment : Fragment() {
 
         map.controller.setZoom(13.0)
         val mLocProvider = GpsMyLocationProvider(activity)
+        if (::mLocOverlay.isInitialized) {
+            mLocOverlay.disableMyLocation()
+            map.overlays.remove(mLocOverlay)
+        }
         mLocOverlay = MyLocationNewOverlay(mLocProvider, map)
         mLocOverlay.enableMyLocation()
         mLocOverlay.enableFollowLocation()
-        mLocOverlay.runOnFirstFix {
-            map.overlays.clear()
-            map.overlays.add(polyline)
-            map.overlays.add(mLocOverlay)
-        }
+        map.overlays.add(mLocOverlay)
+        map.post { renderLongRoute() }
 
     }
 
     // Codex: Заменяем линию на карте после получения нового маршрута от сервиса.
-    private fun updatePolyline(points: ArrayList<GeoPoint>) {
-        if (displayedRoutePoints !== points) {
-            displayedRoutePoints = points
-            polyline.setPoints(points)
-            binding.map.invalidate()
+    private fun updatePolyline(points: ArrayList<GeoPoint>, reference: String? = null) {
+        if (reference != longRouteReference) {
+            routeRenderJob?.cancel()
+            routeRenderJob = null
+            longRouteReference = reference
+            longRouteIndex = null
+            displayedRoutePoints = null
+            drawRoute(emptyList())
         }
+        if (reference != null) {
+            if (routeRenderJob == null || routeRenderJob?.isCancelled == true) renderLongRoute()
+            return
+        }
+        if (displayedRoutePoints === points) return
+        displayedRoutePoints = points
+        drawRoute(if (points.size >= 2) listOf(points) else emptyList())
+    }
+
+    private fun renderLongRoute() {
+        val reference = longRouteReference ?: return
+        val map = binding.map
+        if (map.height == 0 || !map.isVisible) return
+        val box = map.boundingBox
+        val tolerance = if (map.zoomLevelDouble >= 15.0) {
+            0.0
+        } else {
+            (box.latNorth - box.latSouth) / (map.height * 2.0)
+        }
+        val file = LongTrack.fileFor(requireContext().filesDir, reference) ?: return
+        val cached = longRouteIndex
+        routeRenderJob?.cancel()
+        routeRenderJob = viewLifecycleOwner.lifecycleScope.launch {
+            delay(120)
+            try {
+                val (index, lines) = withContext(Dispatchers.IO) {
+                    val loadedIndex = cached ?: LongTrack.read(file)
+                    val jobContext = currentCoroutineContext()
+                    val visible = loadedIndex.mapLines(
+                        box.latSouth, box.latNorth, box.lonWest, box.lonEast, tolerance, jobContext::ensureActive,
+                    )
+                    loadedIndex to visible.map { line -> line.map { GeoPoint(it.latitude, it.longitude) } }
+                }
+                longRouteIndex = index
+                drawRoute(lines)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("HomeFragment", "Could not draw long route", e)
+                drawRoute(emptyList())
+            }
+        }
+    }
+
+    private fun drawRoute(lines: List<List<GeoPoint>>) {
+        val map = binding.map
+        map.overlays.removeAll(routeOverlays.toSet())
+        routeOverlays = lines.map { points -> Polyline(map).apply { setPoints(points) } }
+        map.overlays.addAll(0, routeOverlays)
+        map.invalidate()
     }
 
     companion object {

@@ -10,16 +10,21 @@ import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentDu61ImportBinding
+import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemDu61PresetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbNameClass
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Direction
 import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Parser
 import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61PdfReader
+import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Preset
+import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61PresetStore
 import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Row
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +40,9 @@ class Du61ImportFragment : Fragment() {
     private var dialog: AlertDialog? = null
     private var busy = false
     private lateinit var dbManager: MyDbManagerLimitations
+    private lateinit var presetStore: Du61PresetStore
+    private var presets = mutableListOf(Du61Preset())
+    private val presetCards = mutableListOf<ItemDu61PresetBinding>()
 
     private val openPdf = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val previousDirection = directionBeforePdfReplacement
@@ -56,6 +64,8 @@ class Du61ImportFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val screen = checkNotNull(binding)
         dbManager = MyDbManagerLimitations(requireContext().applicationContext)
+        presetStore = Du61PresetStore(requireContext().applicationContext)
+        setupPresets(screen)
         screen.selectPdf.setOnClickListener {
             openPdf.launch(arrayOf("application/pdf"))
         }
@@ -76,9 +86,76 @@ class Du61ImportFragment : Fragment() {
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
         }
-        screen.previewImport.setOnClickListener { showPreview(screen) }
         screen.deleteImported.setOnClickListener { confirmDelete(selectedDirection(screen)) }
         render()
+    }
+
+    // Codex: изменения четырёх полей сохраняются сразу, независимо от загрузки PDF.
+    private fun setupPresets(screen: FragmentDu61ImportBinding) {
+        loadPresets(screen)
+        screen.direction.setOnCheckedChangeListener { _, _ ->
+            loadPresets(screen)
+        }
+        screen.addPreset.setOnClickListener {
+            val direction = selectedDirection(screen)
+            presets.add(Du61Preset())
+            presetStore.save(direction, presets)
+            val card = addPresetCard(screen, direction, presets.lastIndex)
+            render()
+            screen.presetList.doOnNextLayout {
+                if (card.root.parent == screen.presetList) {
+                    screen.presetScroll.smoothScrollTo(0, screen.presetList.top + card.root.top)
+                }
+            }
+        }
+    }
+
+    private fun loadPresets(screen: FragmentDu61ImportBinding) {
+        val direction = selectedDirection(screen)
+        presets = presetStore.load(direction).toMutableList()
+        screen.presetList.removeAllViews()
+        presetCards.clear()
+        for (index in presets.indices) addPresetCard(screen, direction, index)
+        render()
+    }
+
+    private fun addPresetCard(
+        screen: FragmentDu61ImportBinding,
+        direction: Du61Direction,
+        index: Int
+    ): ItemDu61PresetBinding {
+        val card = ItemDu61PresetBinding.inflate(layoutInflater, screen.presetList, false)
+        val directionPresets = presets
+        val preset = directionPresets[index]
+        card.presetTitle.text = getString(R.string.du61_preset_title, index + 1)
+        card.kmFrom.setText(preset.kmFrom)
+        card.kmTo.setText(preset.kmTo)
+        card.speedFrom.setText(preset.speedFrom)
+        card.speedTo.setText(preset.speedTo)
+        val fields = listOf(card.kmFrom, card.kmTo, card.speedFrom, card.speedTo)
+        // Codex: одинаковые поля разных пресетов получают собственный порядок клавиши «Далее».
+        for (field in fields) field.id = View.generateViewId()
+        for ((field, next) in fields.zipWithNext()) {
+            field.nextFocusDownId = next.id
+            field.nextFocusForwardId = next.id
+        }
+        for (field in fields) {
+            field.doAfterTextChanged {
+                if (directionPresets !== presets || binding !== screen) return@doAfterTextChanged
+                directionPresets[index] = Du61Preset(
+                    card.kmFrom.text.toString(), card.kmTo.text.toString(),
+                    card.speedFrom.text.toString(), card.speedTo.text.toString()
+                )
+                presetStore.save(direction, directionPresets)
+            }
+        }
+        card.applyPreset.setOnClickListener { showPreview(card, direction, directionPresets[index]) }
+        card.deletePreset.setOnClickListener {
+            confirmDeletePreset(screen, direction, index, directionPresets)
+        }
+        screen.presetList.addView(card.root)
+        presetCards.add(card)
+        return card
     }
 
     private fun readPdf(uri: Uri) {
@@ -145,30 +222,33 @@ class Du61ImportFragment : Fragment() {
         if (screen.direction.checkedRadioButtonId == R.id.du61Even) Du61Direction.EVEN else Du61Direction.ODD
 
     // Codex: каждая выборка добавляется отдельной операцией после просмотра диапазонов.
-    private fun showPreview(screen: FragmentDu61ImportBinding) {
-        val direction = selectedDirection(screen)
-        val kmFrom = screen.kmFrom.text.toString().toIntOrNull()
-        val kmTo = screen.kmTo.text.toString().toIntOrNull()
+    private fun showPreview(
+        card: ItemDu61PresetBinding,
+        direction: Du61Direction,
+        preset: Du61Preset
+    ) {
+        val kmFrom = preset.kmFrom.toIntOrNull()
+        val kmTo = preset.kmTo.toIntOrNull()
         // Codex: проверяем километры в порядке выбранного направления.
         val kilometers = direction.kilometerRange(kmFrom, kmTo)
         if (kilometers == null) {
             val message = if (direction == Du61Direction.EVEN) R.string.du61_invalid_km
                 else R.string.du61_invalid_km_odd
-            showStatus(getString(message))
+            showPresetStatus(card, getString(message))
             return
         }
 
-        val speedFrom = screen.speedFrom.text.toString().ifBlank { "1" }.toIntOrNull()
-        val speedTo = screen.speedTo.text.toString().ifBlank { "999" }.toIntOrNull()
+        val speedFrom = preset.speedFrom.ifBlank { "1" }.toIntOrNull()
+        val speedTo = preset.speedTo.ifBlank { "999" }.toIntOrNull()
         if (speedFrom == null || speedTo == null || speedFrom !in 1..999 || speedTo !in speedFrom..999) {
-            showStatus(getString(R.string.du61_invalid_speed))
+            showPresetStatus(card, getString(R.string.du61_invalid_speed))
             return
         }
 
         val selection = Du61Parser.select(rows, direction, kilometers, speedFrom..speedTo)
         val status = if (selection.matches.isEmpty()) getString(R.string.du61_no_matches, selection.unsupportedSpeeds)
             else getString(R.string.du61_matches, selection.matches.size, selection.unsupportedSpeeds)
-        showStatus(status)
+        showPresetStatus(card, status)
         if (selection.matches.isEmpty()) return
 
         val items = selection.matches.map { match ->
@@ -189,16 +269,39 @@ class Du61ImportFragment : Fragment() {
             .setItems(items, null)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.du61_add) { _, _ ->
-                perform(R.string.du61_write_failed, {
-                    dbManager.insertDu61(direction, selection.matches.map { it.limit })
-                }) { inserted ->
-                    // Codex: очищаем поля выборки после успешного сохранения.
-                    screen.kmFrom.text?.clear()
-                    screen.kmTo.text?.clear()
-                    screen.speedFrom.text?.clear()
-                    screen.speedTo.text?.clear()
-                    showStatus(getString(R.string.du61_inserted, inserted, items.size - inserted))
+                perform(
+                    R.string.du61_write_failed,
+                    action = { dbManager.insertDu61(direction, selection.matches.map { it.limit }) },
+                    onError = { showPresetStatus(card, it) }
+                ) { inserted ->
+                    // Codex: сохраняем поля пресета для следующего применения.
+                    showPresetStatus(card, getString(R.string.du61_inserted, inserted, items.size - inserted))
                 }
+            }
+            .show()
+    }
+
+    private fun showPresetStatus(card: ItemDu61PresetBinding, text: String) {
+        card.presetStatus.text = text
+        card.presetStatus.isVisible = text.isNotEmpty()
+    }
+
+    // Codex: меняем только пресеты выбранного направления, базу предупреждений не открываем.
+    private fun confirmDeletePreset(
+        screen: FragmentDu61ImportBinding,
+        direction: Du61Direction,
+        index: Int,
+        directionPresets: List<Du61Preset>
+    ) {
+        dialog = AlertDialog.Builder(requireContext())
+            .setTitle(R.string.du61_delete_preset)
+            .setMessage(getString(R.string.du61_delete_preset_prompt, index + 1))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.du61_delete_preset) { _, _ ->
+                if (busy || binding !== screen || presets !== directionPresets) return@setPositiveButton
+                val remaining = directionPresets.toMutableList().apply { removeAt(index) }
+                presetStore.save(direction, remaining)
+                loadPresets(screen)
             }
             .show()
     }
@@ -218,7 +321,12 @@ class Du61ImportFragment : Fragment() {
             .show()
     }
 
-    private fun <T> perform(@StringRes errorMessage: Int, action: suspend () -> T, done: (T) -> Unit) {
+    private fun <T> perform(
+        @StringRes errorMessage: Int,
+        action: suspend () -> T,
+        onError: (String) -> Unit = ::showStatus,
+        done: (T) -> Unit
+    ) {
         if (busy) return
         busy = true
         render()
@@ -229,7 +337,7 @@ class Du61ImportFragment : Fragment() {
                 throw e
             } catch (e: Exception) {
                 Log.w("Du61ImportFragment", "Операция с предупреждениями ДУ-61 не завершилась", e)
-                showStatus(getString(errorMessage))
+                onError(getString(errorMessage))
             } finally {
                 busy = false
                 render()
@@ -249,13 +357,18 @@ class Du61ImportFragment : Fragment() {
         screen.du61Even.isEnabled = !busy
         screen.du61Odd.isEnabled = !busy
         screen.selectPdf.isEnabled = !busy
-        screen.previewImport.isEnabled = !busy && rows.isNotEmpty()
+        screen.addPreset.isEnabled = !busy
+        for (card in presetCards) {
+            card.applyPreset.isEnabled = !busy && rows.isNotEmpty()
+            card.deletePreset.isEnabled = !busy
+        }
         screen.deleteImported.isEnabled = !busy
     }
 
     override fun onDestroyView() {
         dialog?.dismiss()
         dialog = null
+        presetCards.clear()
         binding = null
         super.onDestroyView()
     }

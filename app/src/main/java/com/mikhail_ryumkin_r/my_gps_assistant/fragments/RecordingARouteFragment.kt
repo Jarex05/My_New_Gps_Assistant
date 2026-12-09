@@ -107,14 +107,28 @@ class RecordingARouteFragment : Fragment() {
         displayedRecordingPoints = 0
         pl?.outlinePaint?.color = Color.BLUE
         mapRecording.controller.setZoom(20.0)
-        val mLocProvider = GpsMyLocationProvider(activity)
+        val mLocProvider = object : GpsMyLocationProvider(activity) {
+            override fun onLocationChanged(location: Location) {
+                if (!MyLocationServiceRecording.isRunningRecording) {
+                    super.onLocationChanged(location)
+                }
+            }
+
+            override fun getLastKnownLocation(): Location? {
+                if (!MyLocationServiceRecording.isRunningRecording) {
+                    return super.getLastKnownLocation()
+                }
+                return locationModelRecording?.geoPointsList?.lastOrNull()?.toRecordingLocation()
+            }
+        }
         mLocOverlay = MyLocationNewOverlay(mLocProvider, mapRecording)
+        mapRecording.overlays.clear()
+        mapRecording.overlays.add(pl)
+        mapRecording.overlays.add(mLocOverlay)
         mLocOverlay.enableMyLocation()
         mLocOverlay.enableFollowLocation()
-        mLocOverlay.runOnFirstFix {
-            mapRecording.overlays.clear()
-            mapRecording.overlays.add(pl)
-            mapRecording.overlays.add(mLocOverlay)
+        if (MyLocationServiceRecording.isRunningRecording) {
+            locationModelRecording?.let { updatePolylineRecording(it.geoPointsList) }
         }
     }
     private fun registerPermissionsRecording(){
@@ -286,13 +300,16 @@ class RecordingARouteFragment : Fragment() {
     @SuppressLint("DefaultLocale")
     private fun locationUpdateRecording() = with(binding){
         modelRecording.locationUpdatesRecording.observe(viewLifecycleOwner){
-            val distanceRecording = "${String.format("%.3f", it.distance1Recording / 1000.0f)} км"
+            val distanceRecording = getString(
+                R.string.recording_distance, String.format("%.3f", it.distance1Recording / 1000.0f)
+            )
             sbL = it.sbL
 //            val kmPkRecording = "${it.kmDistanceRecording} км ${it.pkDistanceRecording} пк"
-            val speedRecording = "${String.format("%.0f", 3.6f * it.speedRecording)} км/h"
+            val speedRecording = getString(R.string.recording_speed, String.format("%.0f", 3.6f * it.speedRecording))
             updatePolylineRecording(it.geoPointsList)
             tvDistanceRecording.text = distanceRecording
             tvSpeedRecording.text = speedRecording
+            tvSpeedRecording.contentDescription = null
 //            tvKmPkRecording.text = kmPkRecording
             locationModelRecording = it
         }
@@ -331,10 +348,9 @@ class RecordingARouteFragment : Fragment() {
             switchRecording.isGone = switchRecording.isVisible
             binding.mapRecording.isVisible = binding.mapRecording.isGone
             binding.fCenterRecording.isVisible = binding.fCenterRecording.isGone
-            binding.tvDistanceRecording.isVisible = binding.tvDistanceRecording.isGone
+            binding.recordingReadouts.isVisible = false
             binding.savePlus.isVisible = binding.savePlus.isGone
             binding.saveMinus.isVisible = binding.saveMinus.isGone
-            binding.tvSpeedRecording.isVisible = binding.tvSpeedRecording.isGone
             binding.tvKmPkRecording.isVisible = binding.tvKmPkRecording.isGone
             // Codex: передаём в Room тот же снимок трека при каждой попытке сохранения.
             val track = getTrackItem()
@@ -374,10 +390,9 @@ class RecordingARouteFragment : Fragment() {
             switchRecording.isVisible = switchRecording.isGone
             binding.mapRecording.isGone = binding.mapRecording.isVisible
             binding.fCenterRecording.isGone = binding.fCenterRecording.isVisible
-            binding.tvDistanceRecording.isGone = binding.tvDistanceRecording.isVisible
+            binding.recordingReadouts.isVisible = true
             binding.savePlus.isGone = binding.savePlus.isVisible
             binding.saveMinus.isGone = binding.saveMinus.isVisible
-            binding.tvSpeedRecording.isGone = binding.tvSpeedRecording.isVisible
             binding.tvKmPkRecording.isGone = binding.tvKmPkRecording.isVisible
         }
     }
@@ -389,6 +404,9 @@ class RecordingARouteFragment : Fragment() {
         displayedRecordingPoints = 0
         sbL = StringBuilder()
         locationModelRecording = null
+        binding.tvDistanceRecording.text = getString(R.string.recording_distance, "—")
+        binding.tvSpeedRecording.text = getString(R.string.recording_speed, "—")
+        binding.tvSpeedRecording.contentDescription = getString(R.string.navigation_gps_waiting)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O){
             activity?.startForegroundService(Intent(activity, MyLocationServiceRecording::class.java))
         }else{
@@ -398,10 +416,9 @@ class RecordingARouteFragment : Fragment() {
         switchRecording.isVisible = switchRecording.isGone
         binding.mapRecording.isGone = binding.mapRecording.isVisible
         binding.fCenterRecording.isGone = binding.fCenterRecording.isVisible
-        binding.tvDistanceRecording.isGone = binding.tvDistanceRecording.isVisible
+        binding.recordingReadouts.isVisible = true
         binding.savePlus.isGone = binding.savePlus.isVisible
         binding.saveMinus.isGone = binding.saveMinus.isVisible
-        binding.tvSpeedRecording.isGone = binding.tvSpeedRecording.isVisible
         binding.tvKmPkRecording.isGone = binding.tvKmPkRecording.isVisible
     }
 
@@ -469,7 +486,16 @@ class RecordingARouteFragment : Fragment() {
             polyline.addPoint(list[index])
         }
         displayedRecordingPoints = list.size
+        // Пока идёт запись, метка и линия следуют за одними и теми же принятыми точками.
+        if (MyLocationServiceRecording.isRunningRecording) {
+            list.lastOrNull()?.let { mLocOverlay.onLocationChanged(it.toRecordingLocation(), null) }
+        }
         binding.mapRecording.invalidate()
+    }
+
+    private fun GeoPoint.toRecordingLocation() = Location("route-recording").also {
+        it.latitude = latitude
+        it.longitude = longitude
     }
 
     // Codex: закрываем диалог при уничтожении экрана записи.

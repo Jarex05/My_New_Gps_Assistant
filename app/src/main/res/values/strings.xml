@@ -163,6 +163,20 @@
     <string name="track_import_success">Маршрут импортирован</string>
     <string name="track_import_invalid">Файл маршрута повреждён или имеет неподдерживаемый формат</string>
     <string name="track_import_failed">Не удалось импортировать маршрут</string>
+    <string name="route_import_open">Открыть файл маршрута</string>
+    <string name="route_import_progress">Импорт маршрута</string>
+    <string name="route_import_opening">Открытие файла…</string>
+    <string name="route_import_percent">Чтение файла · %1$d%%</string>
+    <string name="route_import_bytes">Прочитано %1$s</string>
+    <string name="route_import_saving">Сохранение маршрута…</string>
+    <string name="route_import_cancelling">Отмена импорта…</string>
+    <string name="route_import_cancelled">Импорт отменён</string>
+    <string name="route_catalog_title">Каталог маршрутов</string>
+    <string name="route_catalog_import">Импортировать</string>
+    <string name="route_catalog_import_named">Импортировать %1$s</string>
+    <string name="route_catalog_opening">Открытие маршрута из каталога…</string>
+    <string name="route_catalog_unavailable">Каталог маршрутов недоступен</string>
+    <string name="route_catalog_source">© OpenStreetMap</string>
     <string name="track_export_success">Файл маршрута сохранён</string>
     <string name="track_export_failed">Не удалось сохранить файл маршрута</string>
 
@@ -187,13 +201,15 @@
     <string name="home_limitation_progress">Проезд ограничения %1$d км/ч, %2$s</string>
     <!-- Codex: состояния фоновой навигации в постоянном уведомлении. -->
     <string name="navigation_gps_waiting">Ожидание свежих координат GPS</string>
+    <string name="recording_speed">%1$s км/ч</string>
+    <string name="recording_distance">%1$s км</string>
     <string name="navigation_restored_waiting">Навигация перезапущена. Ожидание GPS</string>
     <string name="navigation_gps_lost">Потерян сигнал GPS. Предупреждения приостановлены</string>
     <string name="navigation_gps_disabled">Геолокация выключена. Предупреждения приостановлены</string>
     <string name="navigation_gps_no_permission">Требуется доступ к точной геолокации</string>
     <!-- Codex: переключатель нового сценария озвучивания за два километра. -->
     <string name="detailed_advance_warning">Подробное предупреждение за 2 км</string>
-    <string name="detailed_advance_warning_description">Озвучивать скорость, километр, пикет и длину участка офлайн-голосом</string>
+    <string name="detailed_advance_warning_description">Включено — Богдан озвучивает скорость, километр, пикет и длину участка. Выключено — звучит короткая запись Богдана.</string>
     <!-- Codex: состояние подготовки приложения и повтор открытия баз. -->
     <string name="startup_preparing">Подготовка приложения…</string>
     <string name="startup_failed">Не удалось открыть данные приложения</string>

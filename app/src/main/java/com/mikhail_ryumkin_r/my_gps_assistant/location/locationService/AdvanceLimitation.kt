@@ -25,16 +25,86 @@ internal data class AdvanceLimitation(
     }
 
     // Codex: отделяем скорость от места действия, чтобы сервис выдержал слышимую паузу.
-    fun speechParts(): AdvanceSpeechParts {
+    fun speechParts(
+        previous: AdvanceLimitation? = null,
+        startsSharedPoint: Boolean = false,
+        continuationIndex: Int = 0
+    ): AdvanceSpeechParts {
         // Codex: считаем все пикеты участка, включая начальный и конечный, в обоих направлениях.
         val length = (kotlin.math.abs(endIndex - startIndex) + 1) * 100
-        val speedText = RussianLimitationWords.measure(speed, "километр", "километра", "километров")
+        // Codex: голос Богдана получает скорость целиком словами.
+        val speedText = RussianLimitationWords.measure(speed, "километр", "километра", "километров") + " в час"
+        val distanceText = RussianLimitationWords.distance(length)
+        val duration = "Протяжённостью $distanceText."
+        val last = previous?.takeIf { it.oddDirection == oddDirection }
+        val picket = RussianLimitationWords.ordinal(startPicket)
+        if (last?.startKm == startKm) {
+            // После первой связки чередуем остальные формы без повторного «также».
+            val variant = if (continuationIndex <= 0) 0 else 1 + (continuationIndex - 1) % 6
+            return sameKilometerSpeech(last.startPicket == startPicket, variant, picket, speedText, distanceText)
+        }
+        val directionStep = if (oddDirection) -1 else 1
+        val kilometer = RussianLimitationWords.ordinal(startKm)
+        // Codex: при переходе на соседний километр первым делом называем его номер и пикет.
+        if (last != null && startKm == last.startKm + directionStep) {
+            return AdvanceSpeechParts(
+                speed = "А на следующем, $kilometer километре на $picket пикете " +
+                    "действует ограничение скорости $speedText.",
+                section = duration
+            )
+        }
+        val opening = "Через два километра, ограничение скорости $speedText."
+        if (startsSharedPoint) {
+            return AdvanceSpeechParts(
+                speed = opening,
+                section = "На $kilometer километре на $picket пикете ограничение действует $distanceText."
+            )
+        }
         return AdvanceSpeechParts(
-            speed = "Впереди ограничение скорости $speedText в час.",
-            section = "На ${RussianLimitationWords.ordinal(startKm)} километре, " +
-                "на ${RussianLimitationWords.ordinal(startPicket)} пикете. " +
-                "Ограничение действует ${RussianLimitationWords.distance(length)}."
+            speed = opening,
+            section = "На $kilometer километре на $picket пикете. $duration"
         )
+    }
+
+    private fun sameKilometerSpeech(
+        samePicket: Boolean,
+        variant: Int,
+        picket: String,
+        speed: String,
+        distance: String
+    ): AdvanceSpeechParts {
+        val length = "Длина участка — $distance."
+        val appliesFor = "Оно действует $distance."
+        val applies = "действует ограничение скорости $speed."
+        val starts = "начинается ограничение скорости $speed."
+        val anotherStarts = "начинается ещё одно ограничение скорости $speed."
+        return if (samePicket) {
+            when (variant) {
+                0 -> AdvanceSpeechParts(
+                    "На этом же километре и пикете также имеется ограничение скорости $speed,",
+                    "Протяжённостью $distance."
+                )
+                1 -> AdvanceSpeechParts("В этой же точке $applies", length)
+                2 -> AdvanceSpeechParts("На том же пикете $applies", appliesFor)
+                3 -> AdvanceSpeechParts("С этого же пикета $anotherStarts", length)
+                4 -> AdvanceSpeechParts("На этом же пикете $starts", appliesFor)
+                5 -> AdvanceSpeechParts("От этой же точки $applies", length)
+                else -> AdvanceSpeechParts("И на том же пикете $applies", appliesFor)
+            }
+        } else {
+            when (variant) {
+                0 -> AdvanceSpeechParts(
+                    "И также на данном километре, но только $picket пикете действует ограничение скорости $speed,",
+                    "Данное ограничение имеет расстояние $distance."
+                )
+                1 -> AdvanceSpeechParts("На $picket пикете этого километра $applies", length)
+                2 -> AdvanceSpeechParts("Далее на $picket пикете $starts", appliesFor)
+                3 -> AdvanceSpeechParts("На $picket пикете $anotherStarts", length)
+                4 -> AdvanceSpeechParts("На $picket пикете того же километра $applies", "Протяжённостью $distance.")
+                5 -> AdvanceSpeechParts("С ${RussianLimitationWords.picketGenitive(startPicket)} пикета $applies", length)
+                else -> AdvanceSpeechParts("А на $picket пикете $applies", appliesFor)
+            }
+        }
     }
 }
 
@@ -59,6 +129,11 @@ private object RussianLimitationWords {
         "пятисотом", "шестисотом", "семисотом", "восьмисотом", "девятисотом")
     private val ordinalThousands = listOf("", "тысячном", "двухтысячном", "трёхтысячном", "четырёхтысячном",
         "пятитысячном", "шеститысячном", "семитысячном", "восьмитысячном", "девятитысячном", "десятитысячном")
+
+    private val picketGenitives = listOf("первого", "второго", "третьего", "четвёртого", "пятого",
+        "шестого", "седьмого", "восьмого", "девятого", "десятого")
+
+    fun picketGenitive(picket: Int): String = picketGenitives[picket - 1]
 
     private fun cardinal(number: Int): String {
         val tail = number % 100

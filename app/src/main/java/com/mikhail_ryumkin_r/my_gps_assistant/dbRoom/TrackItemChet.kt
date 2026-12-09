@@ -15,4 +15,6 @@ data class TrackItemChet(
     val distance: String,
     @ColumnInfo (name = "geo_points")
     val geoPoints: String,
+    @ColumnInfo(name = "from_catalog", defaultValue = "0")
+    val fromCatalog: Boolean = false,
 )

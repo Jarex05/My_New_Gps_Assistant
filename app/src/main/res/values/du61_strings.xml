@@ -30,6 +30,13 @@
     <!-- Codex: сообщение об ошибке для ввода по нечётному направлению. -->
     <string name="du61_invalid_km_odd">Введите километры от 1 до 9999. В нечётном направлении конечный километр должен быть не больше начального.</string>
     <string name="du61_invalid_speed">Введите скорости от 1 до 999 в порядке возрастания.</string>
+    <!-- Codex: действия и номер сохранённой выборки. -->
+    <string name="du61_apply_preset">Применить выборку</string>
+    <string name="du61_add_preset">+ Добавить пресет</string>
+    <string name="du61_preset_title">Пресет %1$d</string>
+    <!-- Codex: удаление пресета отделено от удаления импортированных предупреждений. -->
+    <string name="du61_delete_preset">Удалить пресет</string>
+    <string name="du61_delete_preset_prompt">Удалить пресет %1$d? Добавленные предупреждения останутся в базе.</string>
     <string name="du61_preview">Просмотреть выборку</string>
     <string name="du61_add">Добавить выборку</string>
     <string name="du61_preview_row">%1$d км ПК %2$d — %3$d км ПК %4$d · %5$d км/ч\nСтр. %6$d · %7$s</string>

@@ -4,12 +4,10 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.asLiveData
-import androidx.lifecycle.viewModelScope
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.MainDb
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.TrackItemChet
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModel
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModelRecording
-import kotlinx.coroutines.launch
 
 @Suppress("UNCHECKED_CAST")
 class MainViewModel(db : MainDb) : ViewModel() {
@@ -25,7 +23,7 @@ class MainViewModel(db : MainDb) : ViewModel() {
         dao.insertTrack(trackItem)
     }
 
-    fun deleteTrack(trackItem: TrackItemChet) = viewModelScope.launch {
+    suspend fun deleteTrack(trackItem: TrackItemChet) {
         dao.deleteTrack(trackItem)
     }
 

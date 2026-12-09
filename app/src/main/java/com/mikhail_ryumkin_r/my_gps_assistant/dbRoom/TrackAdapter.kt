@@ -3,6 +3,7 @@ package com.mikhail_ryumkin_r.my_gps_assistant.dbRoom
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -27,6 +28,7 @@ class TrackAdapter(private val listener: Listener) : ListAdapter<TrackItemChet, 
 
             tvTitleTrack.text = title
             tvDistanceItem.text = distance
+            idSaveTrack.isVisible = !track.fromCatalog
 
         }
 

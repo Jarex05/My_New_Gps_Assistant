@@ -17,6 +17,11 @@
             android:title="@string/settingsPreference"/>
 
         <item
+            android:id="@+id/route_catalog_menu"
+            android:icon="@drawable/baseline_route_24"
+            android:title="@string/route_catalog_title"/>
+
+        <item
             android:id="@+id/setFragment"
             android:icon="@drawable/baseline_settings_24"
             android:title="@string/setFragment"/>
