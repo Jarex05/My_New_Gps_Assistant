@@ -7,6 +7,7 @@
     <string name="route">Маршруты</string>
     <string name="recording_a_route">Запись маршрута</string>
     <string name="settingsPreference">Настройки</string>
+    <string name="background_work_guide">Работа в фоне</string>
     <string name="setFragment">Установка начала записи км</string>
     <string name="offSwitch">Чётный</string>
     <string name="onSwitch">Нечётный</string>

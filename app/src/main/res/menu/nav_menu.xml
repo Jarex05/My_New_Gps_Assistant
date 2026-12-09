@@ -17,6 +17,11 @@
             android:title="@string/settingsPreference"/>
 
         <item
+            android:id="@+id/background_work_guide"
+            android:icon="@android:drawable/ic_menu_help"
+            android:title="@string/background_work_guide"/>
+
+        <item
             android:id="@+id/route_catalog_menu"
             android:icon="@drawable/baseline_route_24"
             android:title="@string/route_catalog_title"/>

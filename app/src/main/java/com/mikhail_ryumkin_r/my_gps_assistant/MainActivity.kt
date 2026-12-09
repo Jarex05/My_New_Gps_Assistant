@@ -31,6 +31,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import com.google.android.material.navigation.NavigationView
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ActivityMainBinding
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.BackgroundWorkGuideFragment
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.HomeFragment
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.SettingsFragment
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.RecordingARouteFragment
@@ -163,6 +164,7 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
         when(item.itemId) {
             R.id.recording_a_route -> openFragment(RecordingARouteFragment.newInstance())
             R.id.settings -> openFragment(SettingsFragment())
+            R.id.background_work_guide -> openFragment(BackgroundWorkGuideFragment())
             R.id.route_catalog_menu -> openFragment(RouteCatalogFragment())
             R.id.setFragment -> openFragment(SetFragment())
         }
