@@ -115,6 +115,10 @@ internal class OfflineLimitationVoice(private val context: Context) {
 
 private const val BOGDAN_SAMPLE_RATE = 24_000
 private val spokenToken = Regex("[а-яё]+|[.,—]")
+private val kilometerThousands = setOf("тысяча", "тысячи", "тысяч")
+private val kilometerHundreds = setOf(
+    "сто", "двухсот", "трёхсот", "четырёхсот", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот"
+)
 
 // # Кодекс: длинные фрагменты приоритетнее отдельных слов, чтобы сохранять естественные связки.
 internal fun renderBogdanSpeech(text: String, fragments: Map<String, ByteArray>): ByteArray {
@@ -130,8 +134,16 @@ internal fun renderBogdanSpeech(text: String, fragments: Map<String, ByteArray>)
     var index = 0
     while (index < tokens.size) {
         val word = tokens[index]
+        val previous = tokens.getOrNull(index - 1)
         val pause = when (word) {
             "." -> 180
+            // # Кодекс: в адресе сотни отделяем меньшей паузой, чем тысячи.
+            "," if index in locationStart..locationEnd -> when (previous) {
+                in kilometerThousands -> 55
+                in kilometerHundreds -> 22
+                "километре" -> 100
+                else -> 70
+            }
             ",", "—" -> 70
             else -> 0
         }

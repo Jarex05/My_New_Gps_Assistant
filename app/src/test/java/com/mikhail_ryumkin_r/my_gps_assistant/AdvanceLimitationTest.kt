@@ -24,8 +24,8 @@ class AdvanceLimitationTest {
             limit.copy(speed = 25).speechParts().speed
         )
         assertEquals(
-            "На семь шестьсот двадцать пятом километре " +
-                "на пятом пикете. Протяжённостью один километр двести метров.",
+            "На семь тысяч, шестьсот, двадцать пятом километре, " +
+                "пятом пикете. Протяжённостью один километр двести метров.",
             speech.section
         )
     }
@@ -65,12 +65,12 @@ class AdvanceLimitationTest {
             "И также на данном километре, но только шестом пикете"
         ))
         assertTrue(first.copy(startKm = 7126, endKm = 7126).speechParts(first).speed.startsWith(
-            "А на следующем, семь сто двадцать шестом километре на пятом пикете"
+            "А на следующем, семь тысяч, сто, двадцать шестом километре, пятом пикете"
         ))
         assertTrue(first.copy(oddDirection = true).speechParts(first).speed.startsWith("Через два километра"))
         val odd = first.copy(oddDirection = true, endPicket = 1)
         assertTrue(odd.copy(startKm = 7124, endKm = 7124).speechParts(odd).speed.startsWith(
-            "А на следующем, семь сто двадцать четвёртом километре"
+            "А на следующем, семь тысяч, сто, двадцать четвёртом километре"
         ))
     }
 
@@ -82,7 +82,7 @@ class AdvanceLimitationTest {
         val opening = first.speechParts(startsSharedPoint = true)
         assertEquals("Через два километра, ограничение скорости сорок километров в час.", opening.speed)
         assertEquals(
-            "На шесть девятьсот пятнадцатом километре на втором пикете ограничение действует двести метров.",
+            "На шесть тысяч, девятьсот пятнадцатом километре, втором пикете ограничение действует двести метров.",
             opening.section
         )
         assertEquals(
@@ -143,7 +143,7 @@ class AdvanceLimitationTest {
         )
         val next = cases[4]
         assertEquals(
-            "А на следующем, семьсот двадцать шестом километре на первом пикете " +
+            "А на следующем, семьсот, двадцать шестом километре, первом пикете " +
                 "действует ограничение скорости пятнадцать километров в час.",
             next.speed
         )
@@ -209,32 +209,48 @@ class AdvanceLimitationTest {
         val opening = example.speechParts(startsSharedPoint = true)
         assertTrue(opening.joinLocation)
         assertTrue(opening.openingWithLocation().contains(
-            "сорок километров в час на шесть девятьсот восьмом километре на десятом пикете"
+            "сорок километров в час на шесть тысяч, девятьсот восьмом километре, десятом пикете"
         ))
-        assertTrue(fragments.getValue("на шесть девятьсот восьмом километре").isNotEmpty())
+        assertTrue(fragments.getValue("на шесть тысяч , девятьсот восьмом километре , десятом пикете").isNotEmpty())
         assertTrue(renderBogdanSpeech(opening.openingWithLocation(), fragments).isNotEmpty())
     }
 
     @Test
     fun spellsRoundKilometersAndSinglePickets() {
         val limit = AdvanceLimitation(25, 7000, 10, 7000, 10, oddDirection = true)
-        assertTrue(limit.speechParts().section.contains("На семитысячном километре на десятом пикете"))
+        assertTrue(limit.speechParts().section.contains("На семитысячном километре, десятом пикете"))
         assertTrue(limit.speechParts().section.endsWith("сто метров."))
-        assertTrue(limit.copy(startKm = 7620, endKm = 7620).speechParts().section.contains("На семь шестьсот двадцатом"))
+        assertTrue(limit.copy(startKm = 7620, endKm = 7620).speechParts().section.contains("На семь тысяч, шестьсот, двадцатом"))
         assertTrue(limit.copy(startKm = 10000, endKm = 10000).speechParts().section.contains("На десятитысячном"))
     }
 
     @Test
-    fun shortensKilometersWithHundredsAndKeepsTheGrammaticalEnding() {
+    fun spellsThousandsInFullAndKeepsTheGrammaticalEnding() {
         val examples = mapOf(
-            6908 to "шесть девятьсот восьмом",
-            7200 to "семь двухсотом",
-            7201 to "семь двести первом",
-            7008 to "семь тысяч восьмом"
+            6908 to "шесть тысяч, девятьсот восьмом",
+            7200 to "семь тысяч, двухсотом",
+            7201 to "семь тысяч, двухсот первом",
+            7008 to "семь тысяч, восьмом",
+            7288 to "семь тысяч, двухсот, восемьдесят восьмом",
+            9802 to "девять тысяч, восемьсот втором",
+            235 to "двухсот, тридцать пятом"
         )
         for ((km, spoken) in examples) {
             val limit = AdvanceLimitation(40, km, 10, km, 9, oddDirection = true)
-            assertTrue(limit.speechParts().section.startsWith("На $spoken километре на десятом пикете"))
+            assertTrue(limit.speechParts().section.startsWith("На $spoken километре, десятом пикете"))
+        }
+    }
+
+    @Test
+    fun rendersEveryKilometerUsingPackagedFragmentKeys() {
+        val fragments = ZipFile(File("src/main/assets/bogdan_navigation_pcm.zip")).use { archive ->
+            archive.entries().asSequence().filterNot { it.isDirectory }
+                .associate { it.name to byteArrayOf(100, 0) }
+        }
+        for (km in 1..9999) {
+            val picket = (km - 1) % 10 + 1
+            val limit = AdvanceLimitation(40, km, picket, km, picket, oddDirection = false)
+            assertTrue("Километр $km", renderBogdanSpeech(limit.speechParts().openingWithLocation(), fragments).isNotEmpty())
         }
     }
 }

@@ -52,10 +52,11 @@ internal data class AdvanceLimitation(
         }
         val directionStep = if (oddDirection) -1 else 1
         val kilometer = RussianLimitationWords.kilometerOrdinal(startKm)
+        val location = "$kilometer километре, $picket пикете"
         // # Кодекс: при переходе на соседний километр первым делом называем его номер и пикет.
         if (last != null && startKm == last.startKm + directionStep) {
             return AdvanceSpeechParts(
-                speed = "А на следующем, $kilometer километре на $picket пикете " +
+                speed = "А на следующем, $location " +
                     "действует ограничение скорости $speedText.",
                 section = duration
             )
@@ -64,13 +65,13 @@ internal data class AdvanceLimitation(
         if (startsSharedPoint) {
             return AdvanceSpeechParts(
                 speed = opening,
-                section = "На $kilometer километре на $picket пикете ограничение действует $distanceText.",
+                section = "На $location ограничение действует $distanceText.",
                 joinLocation = true
             )
         }
         return AdvanceSpeechParts(
             speed = opening,
-            section = "На $kilometer километре на $picket пикете. $duration",
+            section = "На $location. $duration",
             joinLocation = true
         )
     }
@@ -126,6 +127,8 @@ private object RussianLimitationWords {
         "шестьдесят", "семьдесят", "восемьдесят", "девяносто")
     private val hundreds = listOf("", "сто", "двести", "триста", "четыреста",
         "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот")
+    private val kilometerHundreds = listOf("", "сто", "двухсот", "трёхсот", "четырёхсот",
+        "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот")
     private val thousands = listOf("", "тысяча", "две тысячи", "три тысячи", "четыре тысячи",
         "пять тысяч", "шесть тысяч", "семь тысяч", "восемь тысяч", "девять тысяч", "десять тысяч")
 
@@ -161,11 +164,20 @@ private object RussianLimitationWords {
         }
     }
 
-    // # Кодекс: при названных сотнях произносим разряд тысяч отдельно, как в путевом номере.
+    // # Кодекс: отделяем тысячи и сотни от десятков. Сотни и окончания до двадцати произносим слитно.
     fun kilometerOrdinal(number: Int): String {
         val remainder = number % 1000
-        if (number < 1000 || remainder < 100) return ordinal(number)
-        return joinWords(units[number / 1000], ordinal(remainder))
+        if (remainder == 0) return ordinal(number)
+        val tail = remainder % 100
+        val hundredsPart = kilometerHundreds[remainder / 100]
+        val belowThousand = when {
+            tail == 0 -> ordinal(remainder)
+            hundredsPart.isEmpty() -> ordinal(tail)
+            tail < 20 -> "$hundredsPart ${ordinal(tail)}"
+            else -> "$hundredsPart, ${ordinal(tail)}"
+        }
+        val thousandsPart = thousands[number / 1000]
+        return if (thousandsPart.isEmpty()) belowThousand else "$thousandsPart, $belowThousand"
     }
 
     fun measure(number: Int, one: String, few: String, many: String): String {
