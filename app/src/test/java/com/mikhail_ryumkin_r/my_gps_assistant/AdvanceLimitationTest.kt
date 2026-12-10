@@ -2,8 +2,12 @@ package com.mikhail_ryumkin_r.my_gps_assistant
 
 import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbNameClass
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.AdvanceLimitation
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.readContinuousKilometer
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.renderBogdanSpeech
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.spokenKilometer
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.usesContinuousKilometer
 import java.io.File
+import java.io.FileInputStream
 import java.util.zip.ZipFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -143,7 +147,7 @@ class AdvanceLimitationTest {
         )
         val next = cases[4]
         assertEquals(
-            "А на следующем, семьсот, двадцать шестом километре, первом пикете " +
+            "А на следующем, семьсот двадцать шестом километре, первом пикете " +
                 "действует ограничение скорости пятнадцать километров в час.",
             next.speed
         )
@@ -229,11 +233,18 @@ class AdvanceLimitationTest {
         val examples = mapOf(
             6908 to "шесть тысяч, девятьсот восьмом",
             7200 to "семь тысяч, двухсотом",
-            7201 to "семь тысяч, двухсот первом",
+            7201 to "семь тысяч, двести первом",
             7008 to "семь тысяч, восьмом",
-            7288 to "семь тысяч, двухсот, восемьдесят восьмом",
+            7288 to "семь тысяч, двести, восемьдесят восьмом",
             9802 to "девять тысяч, восемьсот втором",
-            235 to "двухсот, тридцать пятом"
+            121 to "сто двадцать первом",
+            235 to "двести тридцать пятом",
+            265 to "двести шестьдесят пятом",
+            317 to "триста семнадцатом",
+            455 to "четыреста пятьдесят пятом",
+            938 to "девятьсот тридцать восьмом",
+            4317 to "четыре тысячи, триста семнадцатом",
+            9440 to "девять тысяч, четыреста, сороковом"
         )
         for ((km, spoken) in examples) {
             val limit = AdvanceLimitation(40, km, 10, km, 9, oddDirection = true)
@@ -251,6 +262,28 @@ class AdvanceLimitationTest {
             val picket = (km - 1) % 10 + 1
             val limit = AdvanceLimitation(40, km, picket, km, picket, oddDirection = false)
             assertTrue("Километр $km", renderBogdanSpeech(limit.speechParts().openingWithLocation(), fragments).isNotEmpty())
+        }
+    }
+
+    @Test
+    fun playsEachCompoundThreeDigitKilometerAsOneClip() {
+        val fragments = ZipFile(File("src/main/assets/bogdan_navigation_pcm.zip")).use { archive ->
+            archive.entries().asSequence().filterNot { it.isDirectory }
+                .associate { it.name to byteArrayOf(100, 0) }
+        }
+        FileInputStream("src/main/assets/bogdan_three_digit.routepack").use { stream ->
+            for (km in (100..999).filter(::usesContinuousKilometer)) {
+                val pcm = readContinuousKilometer(stream.channel::read, 0, km)
+                assertTrue("Километр $km", pcm.size > 18_000 && pcm.size % 2 == 0)
+                val limit = AdvanceLimitation(40, km, 10, km, 10, oddDirection = false)
+                val phrase = limit.speechParts().openingWithLocation()
+                val clip = spokenKilometer(km) to pcm
+                assertTrue("Километр $km", renderBogdanSpeech(phrase, fragments, clip).size > 18_000)
+                val previous = limit.copy(startKm = km - 1, endKm = km - 1)
+                assertTrue("Переход на $km", renderBogdanSpeech(
+                    limit.speechParts(previous).speed, fragments, clip
+                ).size > 18_000)
+            }
         }
     }
 }

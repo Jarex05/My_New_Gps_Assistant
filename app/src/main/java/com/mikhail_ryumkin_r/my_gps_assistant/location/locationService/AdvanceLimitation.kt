@@ -51,8 +51,7 @@ internal data class AdvanceLimitation(
             return sameKilometerSpeech(last.startPicket == startPicket, variant, picket, speedText, distanceText)
         }
         val directionStep = if (oddDirection) -1 else 1
-        val kilometer = RussianLimitationWords.kilometerOrdinal(startKm)
-        val location = "$kilometer километре, $picket пикете"
+        val location = "${spokenKilometer(startKm)}, $picket пикете"
         // # Кодекс: при переходе на соседний километр первым делом называем его номер и пикет.
         if (last != null && startKm == last.startKm + directionStep) {
             return AdvanceSpeechParts(
@@ -118,6 +117,8 @@ internal data class AdvanceLimitation(
     }
 }
 
+internal fun spokenKilometer(km: Int): String = "${RussianLimitationWords.kilometerOrdinal(km)} километре"
+
 // # Кодекс: в составном порядковом числительном склоняем только последнюю часть.
 private object RussianLimitationWords {
     private val units = listOf("", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять",
@@ -126,8 +127,6 @@ private object RussianLimitationWords {
     private val tens = listOf("", "", "двадцать", "тридцать", "сорок", "пятьдесят",
         "шестьдесят", "семьдесят", "восемьдесят", "девяносто")
     private val hundreds = listOf("", "сто", "двести", "триста", "четыреста",
-        "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот")
-    private val kilometerHundreds = listOf("", "сто", "двухсот", "трёхсот", "четырёхсот",
         "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот")
     private val thousands = listOf("", "тысяча", "две тысячи", "три тысячи", "четыре тысячи",
         "пять тысяч", "шесть тысяч", "семь тысяч", "восемь тысяч", "девять тысяч", "десять тысяч")
@@ -164,20 +163,19 @@ private object RussianLimitationWords {
         }
     }
 
-    // # Кодекс: отделяем тысячи и сотни от десятков. Сотни и окончания до двадцати произносим слитно.
+    // # Кодекс: номера до тысячи произносим слитно, в более длинных сохраняем паузы между разрядами.
     fun kilometerOrdinal(number: Int): String {
         val remainder = number % 1000
-        if (remainder == 0) return ordinal(number)
+        if (number < 1000 || remainder == 0) return ordinal(number)
         val tail = remainder % 100
-        val hundredsPart = kilometerHundreds[remainder / 100]
+        val hundredsPart = hundreds[remainder / 100]
         val belowThousand = when {
             tail == 0 -> ordinal(remainder)
             hundredsPart.isEmpty() -> ordinal(tail)
             tail < 20 -> "$hundredsPart ${ordinal(tail)}"
             else -> "$hundredsPart, ${ordinal(tail)}"
         }
-        val thousandsPart = thousands[number / 1000]
-        return if (thousandsPart.isEmpty()) belowThousand else "$thousandsPart, $belowThousand"
+        return "${thousands[number / 1000]}, $belowThousand"
     }
 
     fun measure(number: Int, one: String, few: String, many: String): String {

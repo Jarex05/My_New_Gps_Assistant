@@ -6,8 +6,12 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
 import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
+import java.io.EOFException
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.Locale
+import java.util.zip.InflaterInputStream
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -23,13 +27,27 @@ internal class OfflineLimitationVoice(private val context: Context) {
 
     private class Playback(val track: AudioTrack, val result: CompletableDeferred<Boolean>)
 
-    suspend fun speak(text: String): Boolean {
+    suspend fun speak(text: String, kilometer: Int? = null): Boolean {
         stop()
         val request = generation
         return try {
             val cached = fragments
             val bank = cached ?: withContext(Dispatchers.IO) { readFragments() }
-            val pcm = withContext(Dispatchers.Default) { renderBogdanSpeech(text, bank) }
+            val continuous = if (kilometer != null && usesContinuousKilometer(kilometer)) {
+                val phrase = spokenKilometer(kilometer)
+                if (text.contains(phrase, ignoreCase = true)) {
+                    withContext(Dispatchers.IO) {
+                        context.assets.openFd("bogdan_three_digit.routepack").use { asset ->
+                            asset.createInputStream().use { stream ->
+                                phrase to readContinuousKilometer(stream.channel::read, asset.startOffset, kilometer)
+                            }
+                        }
+                    }
+                } else null
+            } else null
+            val pcm = withContext(Dispatchers.Default) {
+                renderBogdanSpeech(text, bank, continuous)
+            }
             if (request != generation || pcm.isEmpty()) return false
             fragments = bank
             play(pcm)
@@ -113,15 +131,44 @@ internal class OfflineLimitationVoice(private val context: Context) {
     }
 }
 
+internal fun usesContinuousKilometer(km: Int): Boolean = km in 100..999 && km % 100 != 0
+
+// # Кодекс: загружаем одну цельную запись трёхзначного номера по смещениям в начале файла.
+internal fun readContinuousKilometer(
+    read: (ByteBuffer, Long) -> Int,
+    startOffset: Long,
+    km: Int
+): ByteArray {
+    require(usesContinuousKilometer(km))
+    fun readBytes(count: Int, offset: Long): ByteArray {
+        val buffer = ByteBuffer.allocate(count)
+        while (buffer.hasRemaining()) {
+            if (read(buffer, startOffset + offset + buffer.position()) <= 0) throw EOFException()
+        }
+        return buffer.array()
+    }
+    val offsets = ByteBuffer.wrap(readBytes(8, (km - 100) * 4L))
+    val start = offsets.int
+    val end = offsets.int
+    if (start < 3604 || end <= start || end - start > 240_000) {
+        throw IOException("Некорректная запись километра $km")
+    }
+    return InflaterInputStream(ByteArrayInputStream(readBytes(end - start, start.toLong()))).use { it.readBytes() }
+}
+
 private const val BOGDAN_SAMPLE_RATE = 24_000
 private val spokenToken = Regex("[а-яё]+|[.,—]")
 private val kilometerThousands = setOf("тысяча", "тысячи", "тысяч")
 private val kilometerHundreds = setOf(
-    "сто", "двухсот", "трёхсот", "четырёхсот", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот"
+    "сто", "двести", "триста", "четыреста", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот"
 )
 
 // # Кодекс: длинные фрагменты приоритетнее отдельных слов, чтобы сохранять естественные связки.
-internal fun renderBogdanSpeech(text: String, fragments: Map<String, ByteArray>): ByteArray {
+internal fun renderBogdanSpeech(
+    text: String,
+    fragments: Map<String, ByteArray>,
+    continuousKilometer: Pair<String, ByteArray>? = null
+): ByteArray {
     if (text.any(Char::isDigit)) throw IOException("Все числа в озвучке должны быть записаны словами")
     val tokens = spokenToken.findAll(text.lowercase(Locale.ROOT)).map { it.value }.toList()
     val kilometerOrdinal = (tokens.indexOf("километре") - 1).takeIf { index ->
@@ -129,6 +176,8 @@ internal fun renderBogdanSpeech(text: String, fragments: Map<String, ByteArray>)
     }
     val locationStart = kilometerOrdinal?.let { tokens.subList(0, it).lastIndexOf("на") } ?: -1
     val locationEnd = if (locationStart >= 0) tokens.indexOf("пикете") else -1
+    val continuousWords = continuousKilometer?.first?.split(' ').orEmpty()
+    val continuousStart = tokens.indexOf("километре") + 1 - continuousWords.size
     val maxWords = fragments.keys.maxOfOrNull { key -> key.count { it == ' ' } + 1 } ?: return byteArrayOf()
     val output = ByteArrayOutputStream()
     var index = 0
@@ -152,12 +201,15 @@ internal fun renderBogdanSpeech(text: String, fragments: Map<String, ByteArray>)
             index++
             continue
         }
-        val remaining = minOf(tokens.size - index, maxWords)
-        val count = (remaining downTo 1).firstOrNull {
+        // # Кодекс: не захватываем начало цельного номера более коротким фрагментом с предлогом.
+        val wholeKilometer = continuousKilometer != null && index == continuousStart
+        val beforeKilometer = continuousKilometer != null && index < continuousStart
+        val remaining = minOf(tokens.size - index, maxWords, if (beforeKilometer) continuousStart - index else maxWords)
+        val count = if (wholeKilometer) continuousWords.size else (remaining downTo 1).firstOrNull {
             tokens.subList(index, index + it).joinToString(" ") in fragments
         } ?: throw IOException("Нет фрагмента озвучки: $word")
-        val key = tokens.subList(index, index + count).joinToString(" ")
-        val pcm = fragments.getValue(key)
+        val pcm = if (wholeKilometer) checkNotNull(continuousKilometer).second
+            else fragments.getValue(tokens.subList(index, index + count).joinToString(" "))
         val next = index + count
         val joinsLocation = next in locationStart..locationEnd
         // # Кодекс: убираем тишину на стыках слов внутри адреса, сохраняя межфразовые паузы.

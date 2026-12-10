@@ -713,9 +713,9 @@ class MyLocationService : LifecycleService() {
         // # Кодекс: Рабочий цикл выбирает следующий сигнал после обеих частей фразы.
         // # Кодекс: произносим скорость и место начала одним фрагментом без паузы перед «на».
         if (parts.joinLocation) {
-            if (!voice.speak(parts.openingWithLocation())) return
+            if (!voice.speak(parts.openingWithLocation(), notice.limitation.startKm)) return
         } else {
-            if (!voice.speak(parts.speed)) return
+            if (!voice.speak(parts.speed, notice.limitation.startKm)) return
             delay(250.milliseconds)
             if (!isCurrentAdvanceNotice(notice) || !voice.speak(parts.section)) return
         }
