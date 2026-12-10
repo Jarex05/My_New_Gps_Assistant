@@ -11,7 +11,7 @@ class ListItemLimitationsChet(): Parcelable {
     var picketFinishChet: Int = 0
     var speedChet: Int = 0
     var switchChetAdd: Int = 0
-    // Codex: признак источника используется для подписи в списке.
+    // # Кодекс: признак источника используется для подписи в списке.
     var importSource: String? = null
 
     constructor(parcel: Parcel) : this() {

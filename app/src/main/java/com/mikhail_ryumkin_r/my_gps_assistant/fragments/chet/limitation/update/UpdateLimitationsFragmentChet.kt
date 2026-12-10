@@ -29,7 +29,7 @@ class UpdateLimitationsFragmentChet : Fragment() {
     ): View {
         binding = FragmentUpdateLimitationsChetBinding.inflate(inflater, container, false)
 
-        // Codex: используем цифровой формат маршрутных отметок.
+        // # Кодекс: используем цифровой формат маршрутных отметок.
         binding.edUpdateStartLimitationsChet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsChet.startChet))
         binding.edUpdatePkStartLimitationsChet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsChet.picketStartChet))
         binding.edUpdateFinishLimitationsChet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsChet.finishChet))

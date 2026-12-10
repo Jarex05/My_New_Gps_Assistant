@@ -18,6 +18,13 @@ class RedacktorFragmentChet : Fragment() {
         return binding.root
     }
 
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        binding.redacktorBackButton.setOnClickListener {
+            requireActivity().onBackPressedDispatcher.onBackPressed()
+        }
+    }
+
     companion object {
         @JvmStatic
         fun newInstance() = RedacktorFragmentChet()

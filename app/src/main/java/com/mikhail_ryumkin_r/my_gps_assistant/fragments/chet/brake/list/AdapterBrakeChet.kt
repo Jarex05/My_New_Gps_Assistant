@@ -25,7 +25,7 @@ class AdapterBrakeChet(listMain: ArrayList<ListItemBrakeChet>, listBrakeFragment
 
         @SuppressLint("UseKtx")
         fun setData(item: ListItemBrakeChet) = with(binding){
-            // Codex: используем цифровой формат маршрутных отметок.
+            // # Кодекс: используем цифровой формат маршрутных отметок.
             kmStartItemBrakeChet.text = String.format(Locale.ROOT, "%d", item.startChet)
             pkStartItemBrakeChet.text = String.format(Locale.ROOT, "%d", item.picketStartChet)
             brakeCheckChetItem.text = item.fieldChetCustom

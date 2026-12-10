@@ -10,6 +10,7 @@ import androidx.navigation.fragment.navArgs
 import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateRedacktorChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.MyDbManagerRedacktor
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.redacktorValidationError
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import java.util.Locale
 
@@ -24,7 +25,7 @@ class UpdateRedacktorFragmentChet : Fragment() {
     ): View {
         binding = FragmentUpdateRedacktorChetBinding.inflate(inflater, container, false)
 
-        // Codex: используем цифровой формат маршрутных отметок.
+        // # Кодекс: используем цифровой формат маршрутных отметок.
         binding.updateStartRedacktorChet.setText(String.format(Locale.ROOT, "%d", args.itemRedacktorChet.startChet))
         binding.updatePkStartRedacktorChet.setText(String.format(Locale.ROOT, "%d", args.itemRedacktorChet.picketStartChet))
         binding.updateMinusRedacktorChet.setText(args.itemRedacktorChet.minusChet)
@@ -56,42 +57,18 @@ class UpdateRedacktorFragmentChet : Fragment() {
     }
 
     private fun updateChet() {
-        val startKm = (binding.updateStartRedacktorChet.text.ifEmpty{ 0 }.toString()).toInt()
-        val startPk = (binding.updatePkStartRedacktorChet.text.ifEmpty{ 0 }.toString()).toInt()
-        val minus = binding.updateMinusRedacktorChet.text
-        val plus = binding.updatePlusRedacktorChet.text
+        val startKm = binding.updateStartRedacktorChet.text.toString().toIntOrNull() ?: 0
+        val startPk = binding.updatePkStartRedacktorChet.text.toString().toIntOrNull() ?: 0
+        val minus = binding.updateMinusRedacktorChet.text.toString()
+        val plus = binding.updatePlusRedacktorChet.text.toString()
 
-        if (startKm != 0 && startPk != 0){
-            if (startKm.toString() != "" && startPk.toString() != ""){
-                if (minus.toString() == "" && plus.toString() != ""){
-                    if (startPk.toString() == "1" || startPk.toString() == "2" || startPk.toString() == "3" || startPk.toString() == "4" || startPk.toString() == "5" || startPk.toString() == "6" || startPk.toString() == "7" || startPk.toString() == "8" || startPk.toString() == "9" || startPk.toString() == "10"){
-                        myDbManagerRedacktor.updateDbDataRedacktorChet(startKm, startPk, minus.toString(), plus.toString(), args.itemRedacktorChet.idChet)
-                        findNavController().navigate(R.id.action_updateRedacktorFragmentChet_to_listRedacktorFragmentChet)
-                        showToast("Сохранено!")
-                    }
-                    else{
-                        showToast("Поле 'Пикет' должно содержать число не менее '1' и не более '10'")
-                    }
-                }
-                if (minus.toString() != "" && plus.toString() == ""){
-                    if (startPk.toString() == "1" || startPk.toString() == "2" || startPk.toString() == "3" || startPk.toString() == "4" || startPk.toString() == "5" || startPk.toString() == "6" || startPk.toString() == "7" || startPk.toString() == "8" || startPk.toString() == "9" || startPk.toString() == "10"){
-                        myDbManagerRedacktor.updateDbDataRedacktorChet(startKm, startPk, minus.toString(), plus.toString(), args.itemRedacktorChet.idChet)
-                        findNavController().navigate(R.id.action_updateRedacktorFragmentChet_to_listRedacktorFragmentChet)
-                        showToast("Сохранено!")
-                    }
-                    else{
-                        showToast("Поле 'Пикет' должно содержать число не менее '1' и не более '10'")
-                    }
-                }
-                if (minus.toString() != "" && plus.toString() != ""){
-                    showToast("Одно из полей 'МИНУС' или 'ПЛЮС' должно быть пустым!")
-                } else {
-                    showToast("Заполните поле 'ПЛЮС' или 'МИНУС' значением!")
-                }
-            }
-        } else {
-            showToast("Вы не ввели значения для сохранения!")
+        redacktorValidationError(startKm, startPk, minus, plus)?.let { error ->
+            showToast(getString(error))
+            return
         }
+
+        myDbManagerRedacktor.updateDbDataRedacktorChet(startKm, startPk, minus, plus, args.itemRedacktorChet.idChet)
+        findNavController().navigate(R.id.action_updateRedacktorFragmentChet_to_listRedacktorFragmentChet)
     }
 
     override fun onDestroy() {

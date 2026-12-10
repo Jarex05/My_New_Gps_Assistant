@@ -46,13 +46,13 @@ class AdapterLimitationsNechet(listMain: ArrayList<ListItemLimitationsNechet>, p
 
         @SuppressLint("UseKtx")
         fun setData(item: ListItemLimitationsNechet) = with(binding){
-            // Codex: используем цифровой формат маршрутных отметок.
+            // # Кодекс: используем цифровой формат маршрутных отметок.
             kmStartItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.startNechet)
             pkStartItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.picketStartNechet)
             kmFinishItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.finishNechet)
             pkFinishItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.picketFinishNechet)
             speedItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.speedNechet)
-            // Codex: показываем метку импорта, а цвет по-прежнему берём из флага временного предупреждения.
+            // # Кодекс: показываем метку импорта, а цвет по-прежнему берём из флага временного предупреждения.
             limitationCheckNechetItem.text = item.importSource
             limitationCheckNechetItem.isVisible = item.importSource != null
 

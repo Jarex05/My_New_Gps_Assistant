@@ -7,7 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Codex: проверяем точный порог, повторы GPS и восстановление после отключения.
+// # Кодекс: проверяем точный порог, повторы GPS и восстановление после отключения.
 class NavigationGpsWatchdogTest {
     @Test
     fun lostSignalAfterFifteenSecondsAndRecoversOnNewFix() {

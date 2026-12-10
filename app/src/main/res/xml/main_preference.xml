@@ -11,7 +11,7 @@
 
     </PreferenceCategory>
 
-    <!-- Codex: настройка позволяет сразу вернуться к коротким записанным предупреждениям. -->
+    <!-- # Кодекс: настройка позволяет сразу вернуться к коротким записанным предупреждениям. -->
     <SwitchPreferenceCompat
         android:defaultValue="true"
         android:key="detailed_advance_warning"
@@ -19,7 +19,7 @@
         android:summary="@string/detailed_advance_warning_description"
         app:iconSpaceReserved="false" />
 
-    <!-- Codex: экран автоматического импорта предупреждений ДУ-61. -->
+    <!-- # Кодекс: экран автоматического импорта предупреждений ДУ-61. -->
     <Preference
         android:key="du61_import"
         android:title="@string/du61_settings"

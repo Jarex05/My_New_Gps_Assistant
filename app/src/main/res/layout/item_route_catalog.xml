@@ -7,22 +7,35 @@
     android:minHeight="64dp"
     android:orientation="horizontal">
 
-    <TextView
+    <!-- # Кодекс: название занимает остаток строки и подбирает размер шрифта по ширине. -->
+    <androidx.appcompat.widget.AppCompatTextView
         android:id="@+id/catalog_route_name"
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
         android:layout_marginEnd="8dp"
         android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:maxLines="1"
         android:textColor="@color/black"
-        android:textSize="16sp" />
+        android:textSize="16sp"
+        app:autoSizeMaxTextSize="16sp"
+        app:autoSizeMinTextSize="9sp"
+        app:autoSizeStepGranularity="1px"
+        app:autoSizeTextType="uniform" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/catalog_import"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:minHeight="48dp"
+        android:layout_width="72dp"
+        android:layout_height="48dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:maxLines="1"
         android:text="@string/route_catalog_import"
         android:textAllCaps="false"
         android:textColor="@color/white"
+        app:autoSizeMaxTextSize="14sp"
+        app:autoSizeMinTextSize="10sp"
+        app:autoSizeStepGranularity="1px"
+        app:autoSizeTextType="uniform"
         app:backgroundTint="@color/black" />
 </LinearLayout>

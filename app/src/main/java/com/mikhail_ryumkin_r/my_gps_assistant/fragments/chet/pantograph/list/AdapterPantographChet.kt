@@ -19,7 +19,7 @@ class AdapterPantographChet(listMain: ArrayList<ListItemPantographChet>, private
         private val binding = ItemPantographChetBinding.bind(view)
 
         fun setData(item: ListItemPantographChet) = with(binding){
-            // Codex: используем цифровой формат маршрутных отметок.
+            // # Кодекс: используем цифровой формат маршрутных отметок.
             kmStartItemPantographChet.text = String.format(Locale.ROOT, "%d", item.startChet)
             pkStartItemPantographChet.text = String.format(Locale.ROOT, "%d", item.picketStartChet)
 

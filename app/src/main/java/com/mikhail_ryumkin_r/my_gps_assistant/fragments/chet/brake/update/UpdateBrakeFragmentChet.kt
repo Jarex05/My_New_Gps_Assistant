@@ -45,7 +45,7 @@ class UpdateBrakeFragmentChet : Fragment() {
 
         binding = FragmentUpdateBrakeChetBinding.inflate(inflater, container, false)
 
-        // Codex: используем цифровой формат маршрутных отметок.
+        // # Кодекс: используем цифровой формат маршрутных отметок.
         binding.edUpdateStartBrakeChet.setText(String.format(Locale.ROOT, "%d", args.itemBrakeChet.startChet))
         binding.edUpdatePkStartBrakeChet.setText(String.format(Locale.ROOT, "%d", args.itemBrakeChet.picketStartChet))
         binding.editBrakeChetUpdate.setText(args.itemBrakeChet.fieldChetCustom)

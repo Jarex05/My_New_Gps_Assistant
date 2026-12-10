@@ -18,7 +18,7 @@ class MainViewModel(db : MainDb) : ViewModel() {
     val currentTrack = MutableLiveData<TrackItemChet>()
     val tracks = dao.getAllTracks().asLiveData()
 
-    // Codex: ждём завершения записи маршрута, чтобы экран мог обработать ошибку.
+    // # Кодекс: ждём завершения записи маршрута, чтобы экран мог обработать ошибку.
     suspend fun insertTrack(trackItem: TrackItemChet) {
         dao.insertTrack(trackItem)
     }

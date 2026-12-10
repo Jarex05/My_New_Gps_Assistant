@@ -5,7 +5,7 @@ import java.io.Reader
 import java.net.URLDecoder
 import java.net.URLEncoder
 
-// Codex: новый формат экранирует название; импорт также поддерживает старые файлы.
+// # Кодекс: новый формат экранирует название; импорт также поддерживает старые файлы.
 internal object TrackFileFormat {
     private const val LEGACY_HEADER = "gps_tracker"
     private const val VERSIONED_HEADER = "gps_tracker_v2"
@@ -24,7 +24,7 @@ internal object TrackFileFormat {
     }
 
     fun read(reader: Reader): TrackItemChet {
-        // Codex: читаем поток без запроса размера у файлового провайдера.
+        // # Кодекс: читаем поток без запроса размера у файлового провайдера.
         val content = StringBuilder()
         val buffer = CharArray(DEFAULT_BUFFER_SIZE)
         while (true) {
@@ -45,7 +45,7 @@ internal object TrackFileFormat {
         val distanceStart = content.lastIndexOf('#', pointsStart - 1)
         require(distanceStart > headerEnd)
 
-        // Codex: в старых файлах символ # мог быть частью названия маршрута.
+        // # Кодекс: в старых файлах символ # мог быть частью названия маршрута.
         val storedTitle = content.substring(headerEnd + 1, distanceStart)
         val title = when (content.substring(0, headerEnd)) {
             LEGACY_HEADER -> storedTitle
@@ -62,7 +62,7 @@ internal object TrackFileFormat {
         )
     }
 
-    // Codex: проверяем запись до импорта, чтобы GPS-сервис мог прочитать каждую точку.
+    // # Кодекс: проверяем запись до импорта, чтобы GPS-сервис мог прочитать каждую точку.
     private fun validate(track: TrackItemChet) {
         require(track.title.isNotEmpty())
         val distance = track.distance.trim().replace(',', '.').toDoubleOrNull()

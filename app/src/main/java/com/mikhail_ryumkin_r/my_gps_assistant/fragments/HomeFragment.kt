@@ -72,9 +72,9 @@ class HomeFragment : Fragment() {
     private var routeOverlays = emptyList<Polyline>()
     private var isServiceRunning = false
     private lateinit var pLauncher: ActivityResultLauncher<Array<String>>
-    // Codex: у каждой строки ограничения собственный индикатор проезда.
+    // # Кодекс: у каждой строки ограничения собственный индикатор проезда.
     private val limitationsAdapter = ActiveLimitationsAdapter()
-    // Codex: Для каждого загруженного маршрута используется отдельный список точек.
+    // # Кодекс: Для каждого загруженного маршрута используется отдельный список точек.
     private var displayedRoutePoints: List<GeoPoint>? = null
     private var longRouteReference: String? = null
     private var longRouteIndex: LongTrack? = null
@@ -111,7 +111,7 @@ class HomeFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        // Codex: принимаем события GPS только пока существует экран.
+        // # Кодекс: принимаем события GPS только пока существует экран.
         LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(receiver)
         binding.map.removeMapListener(routeMapListener)
         routeRenderJob?.cancel()
@@ -133,7 +133,7 @@ class HomeFragment : Fragment() {
         Configuration.getInstance().userAgentValue = BuildConfig.APPLICATION_ID
     }
 
-    // Codex: Android 12 и новее запрашивает точную геолокацию вместе с приблизительной.
+    // # Кодекс: Android 12 и новее запрашивает точную геолокацию вместе с приблизительной.
     private val preciseLocationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
@@ -165,10 +165,10 @@ class HomeFragment : Fragment() {
         checkServiceState()
         registerLocReceiver()
         binding.activeLimitations.adapter = limitationsAdapter
-        // Codex: обновление прогресса не должно мигать при каждом сообщении GPS.
+        // # Кодекс: обновление прогресса не должно мигать при каждом сообщении GPS.
         binding.activeLimitations.itemAnimator = null
         locationUpdate()
-        // Codex: Передаём вновь выбранный маршрут работающему сервису.
+        // # Кодекс: Передаём вновь выбранный маршрут работающему сервису.
         model.currentTrack.observe(viewLifecycleOwner) { track ->
             if (LongTrack.fileFor(requireContext().filesDir, track.geoPoints) != null) {
                 updatePolyline(arrayListOf(), track.geoPoints)
@@ -239,7 +239,7 @@ class HomeFragment : Fragment() {
         preciseLocationLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
 
-    // Codex: на Android 13 и новее один раз запрашиваем показ состояния навигации в шторке.
+    // # Кодекс: на Android 13 и новее один раз запрашиваем показ состояния навигации в шторке.
     private fun requestNavigationNotifications() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val context = requireContext()
@@ -297,7 +297,7 @@ class HomeFragment : Fragment() {
     @SuppressLint("DefaultLocale", "UseKtx")
     private fun locationUpdate() = with(binding){
         model.locationUpdates.observe(viewLifecycleOwner){
-            // Codex: экран принимает данные только от текущего запуска сервиса.
+            // # Кодекс: экран принимает данные только от текущего запуска сервиса.
             if (it == null || !isServiceRunning || !MyLocationService.isCurrentNavigationUpdate(it)) return@observe
             val distance = "${String.format("%.3f", it.distance / 1000.0f)} км"
             val kmPk = "${it.kmDistance} км ${it.pkDistance} пк"
@@ -314,7 +314,7 @@ class HomeFragment : Fragment() {
     }
 
     private fun resetUiOnStop() = with(binding) {
-        // Codex: сбрасываем сохранённые данные экрана сразу при остановке.
+        // # Кодекс: сбрасываем сохранённые данные экрана сразу при остановке.
         model.locationUpdates.value = null
         tvDistance.text = null
         tvKmPk.text = null
@@ -322,7 +322,7 @@ class HomeFragment : Fragment() {
         limitationsAdapter.submitList(emptyList())
         activeLimitations.isVisible = false
         tvNoLimitations.isVisible = false
-        // Codex: Очищаем линию маршрута на карте при сбросе состояния сервиса.
+        // # Кодекс: Очищаем линию маршрута на карте при сбросе состояния сервиса.
         updatePolyline(arrayListOf())
 
         // 3. Явно возвращаем видимость переключателю (радиокнопке/свитчу) и скрываем карту/скорость
@@ -393,7 +393,7 @@ class HomeFragment : Fragment() {
         binding.tvKmPk.isGone = binding.tvKmPk.isVisible
     }
 
-    // Codex: Передаём идентификатор выбранного маршрута при запуске сервиса и при смене маршрута.
+    // # Кодекс: Передаём идентификатор выбранного маршрута при запуске сервиса и при смене маршрута.
     private fun sendRouteToService(routeId: Int?) {
         val activity = requireActivity()
         val intent = Intent(activity, MyLocationService::class.java)
@@ -406,7 +406,7 @@ class HomeFragment : Fragment() {
         if ((activity as? MainActivity)?.isStartupReady != false) checkLocationEnabled()
     }
 
-    // Codex: открываем системные запросы GPS только после снятия экрана подготовки.
+    // # Кодекс: открываем системные запросы GPS только после снятия экрана подготовки.
     internal fun onStartupReady() {
         if (!isResumed) return
         checkLocationEnabled()
@@ -490,7 +490,7 @@ class HomeFragment : Fragment() {
 
     }
 
-    // Codex: Заменяем линию на карте после получения нового маршрута от сервиса.
+    // # Кодекс: Заменяем линию на карте после получения нового маршрута от сервиса.
     private fun updatePolyline(points: ArrayList<GeoPoint>, reference: String? = null) {
         if (reference != longRouteReference) {
             routeRenderJob?.cancel()

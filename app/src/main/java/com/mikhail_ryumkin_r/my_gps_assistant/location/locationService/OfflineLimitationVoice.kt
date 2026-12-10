@@ -15,7 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-// Codex: собираем переменные фразы из записей Богдана и воспроизводим их без системного TTS.
+// # Кодекс: собираем переменные фразы из записей Богдана и воспроизводим их без системного TTS.
 internal class OfflineLimitationVoice(private val context: Context) {
     private var fragments: Map<String, ByteArray>? = null
     private var pending: Playback? = null
@@ -116,10 +116,15 @@ internal class OfflineLimitationVoice(private val context: Context) {
 private const val BOGDAN_SAMPLE_RATE = 24_000
 private val spokenToken = Regex("[а-яё]+|[.,—]")
 
-// Codex: длинные фрагменты приоритетнее отдельных слов, чтобы сохранять естественные связки.
+// # Кодекс: длинные фрагменты приоритетнее отдельных слов, чтобы сохранять естественные связки.
 internal fun renderBogdanSpeech(text: String, fragments: Map<String, ByteArray>): ByteArray {
     if (text.any(Char::isDigit)) throw IOException("Все числа в озвучке должны быть записаны словами")
     val tokens = spokenToken.findAll(text.lowercase(Locale.ROOT)).map { it.value }.toList()
+    val kilometerOrdinal = (tokens.indexOf("километре") - 1).takeIf { index ->
+        index >= 0 && tokens[index] != "же" && tokens[index] != "данном"
+    }
+    val locationStart = kilometerOrdinal?.let { tokens.subList(0, it).lastIndexOf("на") } ?: -1
+    val locationEnd = if (locationStart >= 0) tokens.indexOf("пикете") else -1
     val maxWords = fragments.keys.maxOfOrNull { key -> key.count { it == ' ' } + 1 } ?: return byteArrayOf()
     val output = ByteArrayOutputStream()
     var index = 0
@@ -140,11 +145,54 @@ internal fun renderBogdanSpeech(text: String, fragments: Map<String, ByteArray>)
             tokens.subList(index, index + it).joinToString(" ") in fragments
         } ?: throw IOException("Нет фрагмента озвучки: $word")
         val key = tokens.subList(index, index + count).joinToString(" ")
-        output.write(fragments.getValue(key))
+        val pcm = fragments.getValue(key)
+        val next = index + count
+        val joinsLocation = next in locationStart..locationEnd
+        // # Кодекс: убираем тишину на стыках слов внутри адреса, сохраняя межфразовые паузы.
+        output.writeSpeechClip(
+            pcm,
+            trimStart = index in locationStart..locationEnd,
+            trimEnd = joinsLocation,
+            soften = index == kilometerOrdinal
+        )
         index += count
-        if (index < tokens.size && tokens[index].first().isLetter()) {
+        if (!joinsLocation && index < tokens.size && tokens[index].first().isLetter()) {
             output.write(ByteArray(BOGDAN_SAMPLE_RATE * 12 / 500))
         }
     }
     return output.toByteArray()
 }
+
+private fun ByteArrayOutputStream.writeSpeechClip(
+    pcm: ByteArray,
+    trimStart: Boolean,
+    trimEnd: Boolean,
+    soften: Boolean
+) {
+    val trimLimit = BOGDAN_SAMPLE_RATE * 2 * 120 / 1000
+    val padding = BOGDAN_SAMPLE_RATE * 2 * 3 / 1000
+    var start = 0
+    var end = pcm.size
+    if (trimStart) {
+        val limit = minOf(trimLimit, end - 2)
+        while (start < limit && kotlin.math.abs(pcm.sampleAt(start)) < 90) start += 2
+        start = (start - padding).coerceAtLeast(0)
+    }
+    if (trimEnd) {
+        val limit = maxOf(start + 2, end - trimLimit)
+        while (end > limit && kotlin.math.abs(pcm.sampleAt(end - 2)) < 90) end -= 2
+        end = (end + padding).coerceAtMost(pcm.size)
+    }
+    if (soften) {
+        for (offset in start until end step 2) {
+            val sample = pcm.sampleAt(offset) * 84 / 100
+            write(sample and 0xff)
+            write((sample shr 8) and 0xff)
+        }
+    } else {
+        write(pcm, start, end - start)
+    }
+}
+
+private fun ByteArray.sampleAt(offset: Int): Int =
+    (this[offset].toInt() and 0xff) or (this[offset + 1].toInt() shl 8)

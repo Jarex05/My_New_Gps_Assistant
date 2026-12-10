@@ -1,6 +1,6 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.location.locationService
 
-// Codex: начало и конец ограничения используют те же границы пикета, что и озвучивание.
+// # Кодекс: начало и конец ограничения используют те же границы пикета, что и озвучивание.
 internal fun limitationPicketEdge(km: Int, picket: Int, upperEdge: Boolean): Int =
     (km - 1) * 1000 + (picket - 1) * 100 + if (upperEdge) 99 else 1
 
@@ -24,7 +24,7 @@ internal fun limitationProgressPercent(
     if (length <= 0) return 0
 
     val covered = if (oddDirection) start - distance else distance - start
-    // Codex: прогресс завершается, когда голова прошла конец участка ещё на длину состава с запасом.
+    // # Кодекс: прогресс завершается, когда голова прошла конец участка ещё на длину состава с запасом.
     val distanceUntilTailClears = length + trainClearanceMeters
     return (covered / distanceUntilTailClears).coerceIn(0f, 1f).times(100).toInt()
 }

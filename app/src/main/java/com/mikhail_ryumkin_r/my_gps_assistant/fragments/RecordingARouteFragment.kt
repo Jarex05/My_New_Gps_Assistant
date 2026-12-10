@@ -29,6 +29,7 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.fragment.app.commit
 import androidx.lifecycle.lifecycleScope
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.mikhail_ryumkin_r.my_gps_assistant.MainApp
@@ -39,6 +40,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationMod
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MyLocationServiceRecording
 import com.mikhail_ryumkin_r.my_gps_assistant.mainViewModels.MainViewModel
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.DialogManager
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.RECORDING_EDITOR_BACK_STACK
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.checkPermission
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
@@ -48,7 +50,6 @@ import com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.customField.Custo
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.redacktor.RedacktorFragmentNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.FragmentModelMinus
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.FragmentModelPlus
-import com.mikhail_ryumkin_r.my_gps_assistant.utils.openFragment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -218,19 +219,11 @@ class RecordingARouteFragment : Fragment() {
         registerLocReceiverRecording()
         locationUpdateRecording()
 
-        switchRecording = binding.switch1Recording
-
-        val v = SharedPref.Companion.getValueRecording(requireActivity())
-
-        if (v != 0) {
-            switchRecording.isChecked = true
-            binding.bRedacktorNechet.isGone = binding.bRedacktorNechet.isVisible
-        } else {
-            switchRecording.isChecked = false
-            binding.bRedacktorChet.isGone = binding.bRedacktorChet.isVisible
+        switchRecording.setOnClickListener {
+            val isOdd = switchRecording.isChecked
+            SharedPref.setValueRecording(requireContext(), if (isOdd) 1 else 0)
+            showRecordingDirection(isOdd)
         }
-
-        switchMainRecording()
     }
 
     private fun setOnClicksRecording() = with(binding){
@@ -284,12 +277,21 @@ class RecordingARouteFragment : Fragment() {
         context?.let { LocalBroadcastManager.getInstance(it).sendBroadcast(intent) }
     }
 
-    private fun redacktorChet() = with(binding) {
-        openFragment(RedacktorFragmentChet.newInstance())
+    private fun redacktorChet() {
+        openRecordingEditor(RedacktorFragmentChet.newInstance())
     }
 
-    private fun redacktorNechet() = with(binding) {
-        openFragment(RedacktorFragmentNechet.newInstance())
+    private fun redacktorNechet() {
+        openRecordingEditor(RedacktorFragmentNechet.newInstance())
+    }
+
+    private fun openRecordingEditor(editor: Fragment) {
+        parentFragmentManager.commit {
+            setReorderingAllowed(true)
+            replace(R.id.frame_layout, editor)
+            setPrimaryNavigationFragment(editor)
+            addToBackStack(RECORDING_EDITOR_BACK_STACK)
+        }
     }
 
     private fun centerLocationRecording(){
@@ -352,13 +354,13 @@ class RecordingARouteFragment : Fragment() {
             binding.savePlus.isVisible = binding.savePlus.isGone
             binding.saveMinus.isVisible = binding.saveMinus.isGone
             binding.tvKmPkRecording.isVisible = binding.tvKmPkRecording.isGone
-            // Codex: передаём в Room тот же снимок трека при каждой попытке сохранения.
+            // # Кодекс: передаём в Room тот же снимок трека при каждой попытке сохранения.
             val track = getTrackItem()
             saveTrackDialog = DialogManager.showSaveDialog(
                 context = requireContext(),
                 scope = viewLifecycleOwner.lifecycleScope,
                 distance = track.distance,
-                // Codex: очищаем ссылку после закрытия диалога и подтверждения отмены.
+                // # Кодекс: очищаем ссылку после закрытия диалога и подтверждения отмены.
                 onDismiss = { saveTrackDialog = null }
             ) { title ->
                 modelRecording.insertTrack(track.copy(title = title))
@@ -399,7 +401,7 @@ class RecordingARouteFragment : Fragment() {
 
     @SuppressLint("ObsoleteSdkInt")
     private fun startLocServiceRecording() {
-        // Codex: новый сеанс начинает новую линию и новый снимок записи.
+        // # Кодекс: новый сеанс начинает новую линию и новый снимок записи.
         pl?.setPoints(emptyList())
         displayedRecordingPoints = 0
         sbL = StringBuilder()
@@ -424,39 +426,14 @@ class RecordingARouteFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        showRecordingDirection(SharedPref.getValueRecording(requireContext()) != 0)
         checkLocPermissionRecording()
     }
 
-    override fun onPause() {
-        super.onPause()
-
-        switchRecording = binding.switch1Recording
-
-        val v = SharedPref.Companion.getValueRecording(requireActivity())
-
-        if (v != 0) {
-            switchRecording.isChecked = true
-            binding.bRedacktorNechet.isGone = binding.bRedacktorNechet.isVisible
-        } else {
-            switchRecording.isChecked = false
-            binding.bRedacktorChet.isGone = binding.bRedacktorChet.isVisible
-        }
-    }
-
-    private fun switchMainRecording() {
-        switchRecording = binding.switch1Recording
-
-        switchRecording.setOnClickListener {
-            if (switchRecording.isChecked) {
-                SharedPref.Companion.setValueRecording(requireActivity(), 1)
-                binding.bRedacktorChet.isVisible = binding.bRedacktorChet.isGone
-                binding.bRedacktorNechet.isGone = binding.bRedacktorNechet.isVisible
-            } else {
-                SharedPref.Companion.setValueRecording(requireActivity(), 0)
-                binding.bRedacktorNechet.isVisible = binding.bRedacktorNechet.isGone
-                binding.bRedacktorChet.isGone = binding.bRedacktorChet.isVisible
-            }
-        }
+    private fun showRecordingDirection(isOdd: Boolean) {
+        switchRecording.isChecked = isOdd
+        binding.bRedacktorChet.isVisible = !isOdd
+        binding.bRedacktorNechet.isVisible = isOdd
     }
 
     private val receiverRecording = object : BroadcastReceiver(){
@@ -474,7 +451,7 @@ class RecordingARouteFragment : Fragment() {
             .registerReceiver(receiverRecording, locFilter)
     }
 
-    // Codex: обновление показаний без новой GPS-точки не дублирует вершину линии.
+    // # Кодекс: обновление показаний без новой GPS-точки не дублирует вершину линии.
     private fun updatePolylineRecording(list: List<GeoPoint>) {
         val polyline = pl ?: return
         if (list.size == displayedRecordingPoints) return
@@ -486,7 +463,7 @@ class RecordingARouteFragment : Fragment() {
             polyline.addPoint(list[index])
         }
         displayedRecordingPoints = list.size
-        // Пока идёт запись, метка и линия следуют за одними и теми же принятыми точками.
+        // # Кодекс: Пока идёт запись, метка и линия следуют за одними и теми же принятыми точками.
         if (MyLocationServiceRecording.isRunningRecording) {
             list.lastOrNull()?.let { mLocOverlay.onLocationChanged(it.toRecordingLocation(), null) }
         }
@@ -498,17 +475,13 @@ class RecordingARouteFragment : Fragment() {
         it.longitude = longitude
     }
 
-    // Codex: закрываем диалог при уничтожении экрана записи.
+    // # Кодекс: закрываем диалог при уничтожении экрана записи.
     override fun onDestroyView() {
         saveTrackDialog?.dismiss()
         saveTrackDialog = null
+        LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(receiverRecording)
+        if (::mLocOverlay.isInitialized) mLocOverlay.disableMyLocation()
         super.onDestroyView()
-    }
-
-    override fun onDetach() {
-        super.onDetach()
-        LocalBroadcastManager.getInstance(activity as AppCompatActivity)
-            .unregisterReceiver(receiverRecording)
     }
 
     companion object {

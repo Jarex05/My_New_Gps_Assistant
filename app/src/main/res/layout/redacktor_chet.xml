@@ -7,17 +7,28 @@
     android:layout_height="match_parent"
     tools:context=".fragments.chet.redacktor.RedacktorFragmentChet">
 
+    <Button
+        android:id="@+id/redacktor_back_button"
+        style="?attr/borderlessButtonStyle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:text="@string/redacktor_back"
+        android:textAllCaps="false"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
     <fragment
         android:id="@+id/navHostFragmentRedacktorChet"
         android:name="androidx.navigation.fragment.NavHostFragment"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
         app:defaultNavHost="true"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintHorizontal_bias="0.0"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/redacktor_back_button"
         app:layout_constraintVertical_bias="0.0"
         app:navGraph="@navigation/my_nav_redacktor_chet"
         tools:ignore="FragmentTagUsage" />

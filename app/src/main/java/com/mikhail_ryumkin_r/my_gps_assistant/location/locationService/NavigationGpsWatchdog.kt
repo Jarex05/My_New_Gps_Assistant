@@ -8,7 +8,7 @@ internal enum class NavigationGpsStatus {
     NO_PERMISSION
 }
 
-// Codex: измеряем свежесть по монотонной метке Android, независимо от перевода часов.
+// # Кодекс: измеряем свежесть по монотонной метке Android, независимо от перевода часов.
 internal class NavigationGpsWatchdog(startedAtNanos: Long) {
     private var waitingSince = startedAtNanos
     private var lastFix: Long? = null
@@ -23,7 +23,7 @@ internal class NavigationGpsWatchdog(startedAtNanos: Long) {
 
     fun status(now: Long, hasPermission: Boolean, gpsEnabled: Boolean): NavigationGpsStatus {
         if (!hasPermission || !gpsEnabled) {
-            // Codex: после включения геолокации ждём новую точку.
+            // # Кодекс: после включения геолокации ждём новую точку.
             waitingSince = now
             lastFix = null
             return if (!hasPermission) NavigationGpsStatus.NO_PERMISSION else NavigationGpsStatus.DISABLED

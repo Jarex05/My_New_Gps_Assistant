@@ -29,7 +29,7 @@ class UpdateLimitationsFragmentNechet : Fragment() {
     ): View {
         binding = FragmentUpdateLimitationsNechetBinding.inflate(inflater, container, false)
 
-        // Codex: используем цифровой формат маршрутных отметок.
+        // # Кодекс: используем цифровой формат маршрутных отметок.
         binding.edUpdateStartLimitationsNechet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsNechet.startNechet))
         binding.edUpdatePkStartLimitationsNechet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsNechet.picketStartNechet))
         binding.edUpdateFinishLimitationsNechet.setText(String.format(Locale.ROOT, "%d", args.itemLimitationsNechet.finishNechet))

@@ -10,7 +10,7 @@ import com.tom_roush.pdfbox.text.TextPosition
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
-// Codex: открываем выбранный PDF локально и передаём в разборщик координаты символов.
+// # Кодекс: открываем выбранный PDF локально и передаём в разборщик координаты символов.
 internal object Du61PdfReader {
     private const val MAX_FILE_SIZE = 8 * 1024 * 1024
     private const val MAX_PAGES = 100
@@ -34,7 +34,7 @@ internal object Du61PdfReader {
         val loaded = try {
             PDDocument.load(bytes)
         } catch (e: NoClassDefFoundError) {
-            // Codex: PDF с неподдерживаемым шифрованием не останавливает приложение.
+            // # Кодекс: PDF с неподдерживаемым шифрованием не останавливает приложение.
             throw IOException("Не удалось прочитать защищённый PDF", e)
         }
         return loaded.use { document ->

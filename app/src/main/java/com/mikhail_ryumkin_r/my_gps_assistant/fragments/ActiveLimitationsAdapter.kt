@@ -9,7 +9,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemActiveLimitationBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MyLocationService.ListOgrFakt1
 
-// Codex: обновляем прогресс каждой записи и сохраняем существующий порядок предупреждений.
+// # Кодекс: обновляем прогресс каждой записи и сохраняем существующий порядок предупреждений.
 internal class ActiveLimitationsAdapter :
     ListAdapter<ListOgrFakt1, ActiveLimitationsAdapter.Holder>(DiffCallback) {
 

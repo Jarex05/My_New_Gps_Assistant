@@ -1,5 +1,5 @@
 [versions]
-# Codex: библиотека для чтения текстовых PDF на Android.
+# Кодекс: библиотека для чтения текстовых PDF на Android.
 pdfbox-android = "2.0.27.0"
 agp = "9.5.3"
 kotlin = "2.2.10"

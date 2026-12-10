@@ -22,7 +22,7 @@ class AdapterCustomFieldChet(listMain: ArrayList<ListItemCustomFieldChet>, listC
 
         @SuppressLint("UseKtx")
         fun setData(item: ListItemCustomFieldChet) = with(binding){
-            // Codex: используем цифровой формат маршрутных отметок.
+            // # Кодекс: используем цифровой формат маршрутных отметок.
             kmStartItemCustomFieldChet.text = String.format(Locale.ROOT, "%d", item.startChetCustom)
             pkStartItemCustomFieldChet.text = String.format(Locale.ROOT, "%d", item.picketStartChetCustom)
             tvCustomFieldChet.text = item.fieldChetCustom

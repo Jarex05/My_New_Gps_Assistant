@@ -47,13 +47,13 @@ class AdapterLimitationsChet(listMain: ArrayList<ListItemLimitationsChet>, priva
 
         @SuppressLint("UseKtx")
         fun setData(item: ListItemLimitationsChet) = with(binding){
-            // Codex: используем цифровой формат маршрутных отметок.
+            // # Кодекс: используем цифровой формат маршрутных отметок.
             kmStartItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.startChet)
             pkStartItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.picketStartChet)
             kmFinishItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.finishChet)
             pkFinishItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.picketFinishChet)
             speedItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.speedChet)
-            // Codex: показываем метку импорта, а цвет по-прежнему берём из флага временного предупреждения.
+            // # Кодекс: показываем метку импорта, а цвет по-прежнему берём из флага временного предупреждения.
             limitationCheckChetItem.text = item.importSource
             limitationCheckChetItem.isVisible = item.importSource != null
 

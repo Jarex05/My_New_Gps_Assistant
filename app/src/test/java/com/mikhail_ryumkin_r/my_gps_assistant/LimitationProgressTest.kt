@@ -4,7 +4,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.limitatio
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-// Codex: проверяем приближение, середину и конец ограничения в обоих направлениях.
+// # Кодекс: проверяем приближение, середину и конец ограничения в обоих направлениях.
 class LimitationProgressTest {
     @Test
     fun fillsFromLowerToHigherKilometerOnEvenTrack() {
@@ -30,7 +30,7 @@ class LimitationProgressTest {
 
     @Test
     fun overlappingLimitsAtTheSameKilometerProgressIndependently() {
-        // Codex: сравниваем короткий и длинный участки с общим началом при одной позиции поезда.
+        // # Кодекс: сравниваем короткий и длинный участки с общим началом при одной позиции поезда.
         assertEquals(50, limitationProgressPercent(9300f, 10, 3, 10, 4, oddDirection = false, trainClearanceMeters = 0f))
         assertEquals(16, limitationProgressPercent(9300f, 10, 3, 10, 8, oddDirection = false, trainClearanceMeters = 0f))
         assertEquals(100, limitationProgressPercent(9399f, 10, 3, 10, 4, oddDirection = false, trainClearanceMeters = 0f))
@@ -45,7 +45,7 @@ class LimitationProgressTest {
         assertEquals(50, limitationProgressPercent(9200f + 50f, 10, 3, 10, 3, oddDirection = true, trainClearanceMeters = 0f))
     }
 
-    // Codex: проверяем, что полоса заполняется до выхода хвоста, в том числе при разной длине состава.
+    // # Кодекс: проверяем, что полоса заполняется до выхода хвоста, в том числе при разной длине состава.
     @Test
     fun completesOnlyAfterTailClearsInBothDirections() {
         val longTrain = 80 * 14f + 50

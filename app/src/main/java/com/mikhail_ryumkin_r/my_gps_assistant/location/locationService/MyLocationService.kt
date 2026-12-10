@@ -78,9 +78,9 @@ import kotlin.time.Duration.Companion.seconds
 class MyLocationService : LifecycleService() {
     private var isOgranichenie: Int = 0
     private var speedLimit = true
-    // Codex: запрос на озвучивание действует только при обработке одной точки GPS.
+    // # Кодекс: запрос на озвучивание действует только при обработке одной точки GPS.
     private var brakeAnnouncementRequested = false
-    // Codex: импорт и озвучивание используют один набор поддерживаемых скоростей.
+    // # Кодекс: импорт и озвучивание используют один набор поддерживаемых скоростей.
     private val allowedSpeeds = MyDbNameClass.ANNOUNCED_LIMITATION_SPEEDS
 
     private var isEnd = false
@@ -210,10 +210,10 @@ class MyLocationService : LifecycleService() {
     private var faktStartKmNechet: Int = 0
     private var faktFinishKmNechet: Int = 0
 
-    // Codex: Состояние маршрута обновляется в том же потоке, где принимаются точки GPS.
+    // # Кодекс: Состояние маршрута обновляется в том же потоке, где принимаются точки GPS.
     private var requestedRouteId: Int? = null
     private var routeLoadJob: Job? = null
-    // Codex: При смене маршрута отбрасываем незавершённый расчёт.
+    // # Кодекс: При смене маршрута отбрасываем незавершённый расчёт.
     private var routeRevision = 0L
     private var distanceKmList = emptyList<RoutePoint>()
     private var longTrack: LongTrack? = null
@@ -221,13 +221,13 @@ class MyLocationService : LifecycleService() {
     private var longRouteReference: String? = null
     private var customFieldData = ArrayList<ListCustomField>()
     private var geoPointsTrack = arrayListOf<GeoPoint>()
-    // Codex: Состояние позиции и ограничений меняется внутри обработчика GPS.
+    // # Кодекс: Состояние позиции и ограничений меняется внутри обработчика GPS.
     private val navigationSessionId = SystemClock.elapsedRealtimeNanos()
     private var activeLimitations = emptyList<ListOgrFakt1>()
     private val locationUpdates = Channel<Location>(Channel.UNLIMITED)
     private var locationUpdateJob: Job? = null
 
-    // Codex: следим за свежестью координат и питанием только во время активной навигации.
+    // # Кодекс: следим за свежестью координат и питанием только во время активной навигации.
     private var gpsWatchdog: NavigationGpsWatchdog? = null
     private var gpsWatchdogJob: Job? = null
     private var gpsStatus = NavigationGpsStatus.WAITING
@@ -325,7 +325,7 @@ class MyLocationService : LifecycleService() {
 //        return null
 //    }
 
-    // Codex: Отменяем загрузку предыдущего маршрута и обновляем данные после полной загрузки нового.
+    // # Кодекс: Отменяем загрузку предыдущего маршрута и обновляем данные после полной загрузки нового.
     private fun loadRoute(routeId: Int?) {
         if (routeId == requestedRouteId) return
         requestedRouteId = routeId
@@ -379,7 +379,7 @@ class MyLocationService : LifecycleService() {
         val preview: ArrayList<GeoPoint>,
     )
 
-    // Codex: Проверяем координаты сохранённого маршрута перед расчётом позиции.
+    // # Кодекс: Проверяем координаты сохранённого маршрута перед расчётом позиции.
     private fun parseRoute(track: String): List<RoutePoint> =
         track.splitToSequence('/').filter { it.isNotBlank() }.map { point ->
             val fields = point.split(',')
@@ -461,7 +461,7 @@ class MyLocationService : LifecycleService() {
     @SuppressLint("MissingSuperCall")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        // Codex: Android может восстановить сервис без Intent; маршрут сохраняем отдельно.
+        // # Кодекс: Android может восстановить сервис без Intent; маршрут сохраняем отдельно.
         val session = navigationSession(this)
         val routeKey = intent?.getIntExtra(EXTRA_ROUTE_ID, NO_ROUTE)
             ?: session.getInt(SESSION_ROUTE, NO_SESSION)
@@ -515,7 +515,7 @@ class MyLocationService : LifecycleService() {
         if (detailedAdvanceEnabled) advanceVoice = OfflineLimitationVoice(applicationContext)
         startSoundPlaybackWorker()
 
-        // Codex: Завершаем расчёт для текущей точки GPS перед обработкой следующей.
+        // # Кодекс: Завершаем расчёт для текущей точки GPS перед обработкой следующей.
         locationUpdateJob = lifecycleScope.launch { processLocationUpdates() }
     }
 
@@ -563,7 +563,7 @@ class MyLocationService : LifecycleService() {
             clipPriorities[soundId] = NavigationClipPriority.forSlot(slot)
         }
 
-        // Codex: варианты текста подставляются после выбора сигнала, без изменения его приоритета.
+        // # Кодекс: варианты текста подставляются после выбора сигнала, без изменения его приоритета.
         val variants = mapOf(
             12 to R.raw.brake_also, 13 to R.raw.pantograph_also,
             14 to R.raw.attention_ogr15, 15 to R.raw.attention_ogr25, 16 to R.raw.attention_ogr40,
@@ -606,7 +606,7 @@ class MyLocationService : LifecycleService() {
         val finishedAt = lastSpeechFinishedAt ?: return true
         val remaining = PAUSE_AFTER_DETAILED_ADVANCE_MILLIS - (SystemClock.elapsedRealtime() - finishedAt)
         if (remaining <= 0) return true
-        // Сигнал остаётся в очереди, чтобы после паузы снова проверить приоритеты.
+        // # Кодекс: Сигнал остаётся в очереди, чтобы после паузы снова проверить приоритеты.
         withTimeoutOrNull(remaining) { audioEventsReady.receive() }
         return false
     }
@@ -666,7 +666,7 @@ class MyLocationService : LifecycleService() {
         }
     }
 
-    // Codex: после паузы между отдельными событиями возвращаемся к базовой фразе.
+    // # Кодекс: после паузы между отдельными событиями возвращаемся к базовой фразе.
     private fun isSpeechContinuation(): Boolean = lastSpeechFinishedAt?.let {
         SystemClock.elapsedRealtime() - it <= SPEECH_CONTINUATION_MILLIS
     } ?: false
@@ -710,10 +710,15 @@ class MyLocationService : LifecycleService() {
         val parts = notice.limitation.speechParts(previous, notice.startsSharedPoint, continuationIndex)
         lastSpeechFinishedAt = null
         lastSpokenAdvance = null
-        // Рабочий цикл выбирает следующий сигнал после обеих частей фразы.
-        if (!voice.speak(parts.speed)) return
-        delay(250.milliseconds)
-        if (!isCurrentAdvanceNotice(notice) || !voice.speak(parts.section)) return
+        // # Кодекс: Рабочий цикл выбирает следующий сигнал после обеих частей фразы.
+        // # Кодекс: произносим скорость и место начала одним фрагментом без паузы перед «на».
+        if (parts.joinLocation) {
+            if (!voice.speak(parts.openingWithLocation())) return
+        } else {
+            if (!voice.speak(parts.speed)) return
+            delay(250.milliseconds)
+            if (!isCurrentAdvanceNotice(notice) || !voice.speak(parts.section)) return
+        }
         if (isCurrentAdvanceNotice(notice)) {
             lastSpokenAdvance = notice.limitation
             sameKilometerContinuations = if (continuesKilometer) continuationIndex + 1 else 0
@@ -744,7 +749,7 @@ class MyLocationService : LifecycleService() {
     private val locCallback = object : LocationCallback() {
         override fun onLocationResult(lResult: LocationResult) {
             super.onLocationResult(lResult)
-            // Codex: повторы и просроченные точки не считаем восстановлением сигнала.
+            // # Кодекс: повторы и просроченные точки не считаем восстановлением сигнала.
             val location = lResult.lastLocation ?: return
             val watchdog = gpsWatchdog ?: return
             val now = SystemClock.elapsedRealtimeNanos()
@@ -755,7 +760,7 @@ class MyLocationService : LifecycleService() {
         }
     }
 
-    // Codex: тревога идёт напрямую по каналу будильника, минуя очередь предупреждений.
+    // # Кодекс: тревога идёт напрямую по каналу будильника, минуя очередь предупреждений.
     private fun playNavigationAlarm() {
         stopNavigationAlarm()
         try {
@@ -798,7 +803,7 @@ class MyLocationService : LifecycleService() {
         alarmVolumeBeforePlayback = null
         val audioManager = getSystemService(AudioManager::class.java) ?: return
         val stream = AudioManager.STREAM_ALARM
-        // Если громкость изменили во время сигнала, оставляем выбранный уровень.
+        // # Кодекс: Если громкость изменили во время сигнала, оставляем выбранный уровень.
         if (audioManager.getStreamVolume(stream) != audioManager.getStreamMaxVolume(stream)) return
         try {
             audioManager.setStreamVolume(stream, previous, 0)
@@ -815,7 +820,7 @@ class MyLocationService : LifecycleService() {
         getSystemService(LocationManager::class.java)?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
 
     private fun startGpsWatchdog() {
-        // Codex: продлеваем ограниченный по времени WakeLock, пока работает сервис.
+        // # Кодекс: продлеваем ограниченный по времени WakeLock, пока работает сервис.
         navigationWakeLock = getSystemService(PowerManager::class.java)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:NavigationGps")
             ?.apply { setReferenceCounted(false) }
@@ -867,14 +872,14 @@ class MyLocationService : LifecycleService() {
 
     private suspend fun processLocationUpdates() {
         var receivedFirstFix = false
-        // Codex: используем одну GPS-точку для расчётов в обоих направлениях.
+        // # Кодекс: используем одну GPS-точку для расчётов в обоих направлениях.
         for (currentLocation in locationUpdates) {
-            // Codex: не рассчитываем предупреждения по просроченным точкам из очереди.
+            // # Кодекс: не рассчитываем предупреждения по просроченным точкам из очереди.
             if (!canProcess(currentLocation)) continue
             if (routeLoadJob?.isActive != true && receivedFirstFix) {
                 val oddDirection = SharedPref.getValue(baseContext) != 0
                 if (currentLocation.speed > 0.4 || isDebag){
-                    // Codex: Дожидаемся чтения базы перед расчётом предупреждений для текущей точки.
+                    // # Кодекс: Дожидаемся чтения базы перед расчётом предупреждений для текущей точки.
                     val revisionAtStart = routeRevision
                     try {
                         if (oddDirection) readNechetRouteTables() else readChetRouteTables()
@@ -918,7 +923,7 @@ class MyLocationService : LifecycleService() {
                     val useDetailedAdvance = matchedRoute && detailedAdvanceEnabled
                     val pendingAdvance = mutableListOf<AdvanceNotice>()
 
-                    // Codex: предыдущий запрос не должен влиять на следующую точку GPS.
+                    // # Кодекс: предыдущий запрос не должен влиять на следующую точку GPS.
                     brakeAnnouncementRequested = false
                     if (oddDirection) {
 
@@ -1028,7 +1033,7 @@ class MyLocationService : LifecycleService() {
                                                             }
 
                                                             if (foundListName != null) {
-                                                                // Codex: для выбора найденного списка нужен только его ключ.
+                                                                // # Кодекс: для выбора найденного списка нужен только его ключ.
                                                                 for (key in listsMap.keys) {
                                                                     if (key == foundListName) {
                                                                         Log.d("MyLog100", "foundListName => $foundListName")
@@ -1191,7 +1196,7 @@ class MyLocationService : LifecycleService() {
                             piketStartCustomFieldNechet = item.picketStartNechetCustom
                             customField = item.fieldNechetCustom
 
-                            // Мгновенный расчёт для нечётного пути (вместо 10 циклов z..z9)
+                            // # Кодекс: Мгновенный расчёт для нечётного пути (вместо 10 циклов z..z9)
                             if (titleStartCustomFieldNechet in 1..9999 && piketStartCustomFieldNechet in 1..10) {
                                 faktNachKmCustomFieldNechet = (titleStartCustomFieldNechet - 1) * 1000 + (piketStartCustomFieldNechet - 1) * 100 + 99
                                 piketNachKmCustomFieldNechet = piketStartCustomFieldNechet
@@ -1206,7 +1211,7 @@ class MyLocationService : LifecycleService() {
                         myBrake.clear()
                         brake500.clear()
 
-                        // Codex: берём тип торможения из записи, соответствующей текущей точке оповещения.
+                        // # Кодекс: берём тип торможения из записи, соответствующей текущей точке оповещения.
                         for (item in dataListBrakesNechet) {
                             val km = item.startNechet
                             val picket = item.picketStartNechet
@@ -1233,7 +1238,7 @@ class MyLocationService : LifecycleService() {
                             titleStartPantographNechet = item.startNechet
                             piketStartPantographNechet = item.picketStartNechet
 
-                            // Мгновенный расчёт начала зоны токоприёмника для нечётного пути (вместо 10 циклов x..x9)
+                            // # Кодекс: Мгновенный расчёт начала зоны токоприёмника для нечётного пути (вместо 10 циклов x..x9)
                             if (titleStartPantographNechet in 1..9999 && piketStartPantographNechet in 1..10) {
                                 faktNachKmPantographNechet = (titleStartPantographNechet - 1) * 1000 + (piketStartPantographNechet - 1) * 100 + 99
                                 piketNachKmPantographNechet = piketStartPantographNechet
@@ -1262,7 +1267,7 @@ class MyLocationService : LifecycleService() {
                             SharedPref.setValueDeleteId(baseContext, -1)
                         }
 
-                        // Codex: убираем из списка также ограничения, удалённые группой ДУ-61.
+                        // # Кодекс: убираем из списка также ограничения, удалённые группой ДУ-61.
                         val savedLimitationIds = dataListLimitationsNechet.mapTo(hashSetOf()) { it.idNechet }
                         activeLimitations = activeLimitations.filter { it.idService in savedLimitationIds }
                         deletedIds.retainAll(savedLimitationIds)
@@ -1279,13 +1284,13 @@ class MyLocationService : LifecycleService() {
                             piketFinishNechet = item.picketFinishNechet
                             speedNechet = item.speedNechet
 
-                            // 1. Мгновенный расчёт начала ограничения для нечётного пути (вместо 10 циклов x..x9)
+                            // # Кодекс: 1. Мгновенный расчёт начала ограничения для нечётного пути (вместо 10 циклов x..x9)
                             if (titleStartNechet in 1..9999 && piketStartNechet in 1..10) {
                                 faktNachKmNechet = limitationPicketEdge(titleStartNechet, piketStartNechet, upperEdge = true)
                                 piketNachKmNechet = piketStartNechet
                             }
 
-                            // 2. Мгновенный расчёт конца ограничения для нечётного пути (вместо 10 циклов z..z9)
+                            // # Кодекс: 2. Мгновенный расчёт конца ограничения для нечётного пути (вместо 10 циклов z..z9)
                             if (titleFinishNechet in 1..9999 && piketFinishNechet in 1..10) {
                                 faktEndKmNechet = limitationPicketEdge(titleFinishNechet, piketFinishNechet, upperEdge = false)
                                 piketEndKmNechet = piketFinishNechet
@@ -1896,7 +1901,7 @@ class MyLocationService : LifecycleService() {
                                                             }
 
                                                             if (foundListName != null) {
-                                                                // Codex: для выбора найденного списка нужен только его ключ.
+                                                                // # Кодекс: для выбора найденного списка нужен только его ключ.
                                                                 for (key in listsMap.keys) {
                                                                     if (key == foundListName) {
                                                                         Log.d("MyLog100", "foundListName => $foundListName")
@@ -2059,7 +2064,7 @@ class MyLocationService : LifecycleService() {
                             piketStartCustomFieldChet = item.picketStartChetCustom
                             customField = item.fieldChetCustom
 
-                            // Мгновенный расчёт вместо 10 циклов while (z..z9)
+                            // # Кодекс: Мгновенный расчёт вместо 10 циклов while (z..z9)
                             if (titleStartCustomFieldChet in 1..10000 && piketStartCustomFieldChet in 1..10) {
                                 faktNachKmCustomFieldChet = (titleStartCustomFieldChet - 1) * 1000 + (piketStartCustomFieldChet - 1) * 100 + 1
                                 piketNachKmCustomFieldChet = piketStartCustomFieldChet
@@ -2075,7 +2080,7 @@ class MyLocationService : LifecycleService() {
                         myBrake.clear()
                         brake500.clear()
 
-                        // Codex: берём тип торможения из записи, соответствующей текущей точке оповещения.
+                        // # Кодекс: берём тип торможения из записи, соответствующей текущей точке оповещения.
                         for (item in dataListBrakesChet) {
                             val km = item.startChet
                             val picket = item.picketStartChet
@@ -2104,7 +2109,7 @@ class MyLocationService : LifecycleService() {
 
                             // Начало расчёта начала Опускания токоприемников по киллометро
 
-                            // Мгновенный расчёт начала зоны токоприёмника (вместо 10 циклов z..z9)
+                            // # Кодекс: Мгновенный расчёт начала зоны токоприёмника (вместо 10 циклов z..z9)
                             if (titleStartPantographChet in 1..10000 && piketStartPantographChet in 1..10) {
                                 faktNachKmPantographChet = (titleStartPantographChet - 1) * 1000 + (piketStartPantographChet - 1) * 100 + 1
                                 piketNachKmPantographChet = piketStartPantographChet
@@ -2133,7 +2138,7 @@ class MyLocationService : LifecycleService() {
                             SharedPref.setValueDeleteId(baseContext, -1)
                         }
 
-                        // Codex: убираем из списка также ограничения, удалённые группой ДУ-61.
+                        // # Кодекс: убираем из списка также ограничения, удалённые группой ДУ-61.
                         val savedLimitationIds = dataListLimitationsChet.mapTo(hashSetOf()) { it.idChet }
                         activeLimitations = activeLimitations.filter { it.idService in savedLimitationIds }
                         deletedIds.retainAll(savedLimitationIds)
@@ -2152,13 +2157,13 @@ class MyLocationService : LifecycleService() {
 
 
 
-                            // 1. Мгновенный расчёт начала ограничения (вместо 10 циклов z..z9)
+                            // # Кодекс: 1. Мгновенный расчёт начала ограничения (вместо 10 циклов z..z9)
                             if (titleStartChet in 1..10000 && piketStartChet in 1..10) {
                                 faktNachKmChet = limitationPicketEdge(titleStartChet, piketStartChet, upperEdge = false)
                                 piketNachKmChet = piketStartChet
                             }
 
-                            // 2. Мгновенный расчёт конца ограничения (вместо 10 циклов x..x9)
+                            // # Кодекс: 2. Мгновенный расчёт конца ограничения (вместо 10 циклов x..x9)
                             if (titleFinishChet in 1..10000 && piketFinishChet in 1..10) {
                                 faktEndKmChet = limitationPicketEdge(titleFinishChet, piketFinishChet, upperEdge = true)
                                 piketEndKmChet = piketFinishChet
@@ -2673,20 +2678,20 @@ class MyLocationService : LifecycleService() {
 
                     publishAudioEvents(pendingAdvance)
 
-                    // Codex: Публикуем километр и пикет, рассчитанные для текущей точки.
+                    // # Кодекс: Публикуем километр и пикет, рассчитанные для текущей точки.
                     SharedPref.setValueNotification(baseContext, "км: $kmDistance пк: $pkDistance")
                     publishNavigationNotification()
                 }
 
-                // Codex: для прогресса используем тот же отступ по длине состава, что и при снятии предупреждения.
+                // # Кодекс: для прогресса используем тот же отступ по длине состава, что и при снятии предупреждения.
                 val trainClearanceMeters = if (oddDirection) sumCalculateUslNechet else sumCalculateUslChet
-                // Codex: сортируем предупреждения по началу участка в порядке движения.
+                // # Кодекс: сортируем предупреждения по началу участка в порядке движения.
                 val byStart = compareBy<ListOgrFakt1>({ it.nachalo }, { it.piketNachalo })
                 val displayOrder = if (oddDirection) byStart.reversed() else byStart
                 val activeLimitationsSnapshot = activeLimitations
                     .associateBy { it.idService }.values
                     .sortedWith(displayOrder)
-                    // Codex: прогресс рассчитываем отдельно для каждого ограничения по позиции на маршруте.
+                    // # Кодекс: прогресс рассчитываем отдельно для каждого ограничения по позиции на маршруте.
                     .map { limit ->
                         limit.copy(
                             progressPercent = limitationProgressPercent(
@@ -2714,7 +2719,7 @@ class MyLocationService : LifecycleService() {
         }
     }
 
-    // Codex: Закрываем базу после чтения, в том числе при ошибке или отмене.
+    // # Кодекс: Закрываем базу после чтения, в том числе при ошибке или отмене.
     private suspend fun <T> readRouteTable(
         open: () -> Unit,
         close: () -> Unit,
@@ -2781,7 +2786,7 @@ class MyLocationService : LifecycleService() {
         LocalBroadcastManager.getInstance(applicationContext).sendBroadcast(i)
     }
 
-    // Codex: корректно завершаем навигацию, если Android запретил запуск после отзыва доступа.
+    // # Кодекс: корректно завершаем навигацию, если Android запретил запуск после отзыва доступа.
     private fun publishNavigationNotification(): Boolean = try {
         startNotification()
         true
@@ -2795,7 +2800,7 @@ class MyLocationService : LifecycleService() {
 
     @SuppressLint("ObsoleteSdkInt")
     private fun startNotification(){
-        // Codex: предупреждаем о недоступности GPS вместо показа старой позиции.
+        // # Кодекс: предупреждаем о недоступности GPS вместо показа старой позиции.
         val s = when (gpsStatus) {
             NavigationGpsStatus.WAITING -> getString(
                 if (recoveringSession) R.string.navigation_restored_waiting else R.string.navigation_gps_waiting
@@ -43530,7 +43535,7 @@ class MyLocationService : LifecycleService() {
         brakeAnnouncementRequested = true
     }
 
-    // Codex: ставим в очередь звук, указанный в записи для выбранной точки.
+    // # Кодекс: ставим в очередь звук, указанный в записи для выбранной точки.
     private fun enqueueBrakeAnnouncement(type: String) {
         val soundKey = when (type) {
             "Проба тормозов" -> 9
@@ -43594,7 +43599,7 @@ class MyLocationService : LifecycleService() {
         }
     }
 
-    // Codex: при выключенной подробной озвучке сохраняем прежний момент и короткую запись.
+    // # Кодекс: при выключенной подробной озвучке сохраняем прежний момент и короткую запись.
     private fun soundVoice2000() {
         if (detailedAdvanceEnabled) return
         val limit = dataListArray.firstOrNull() ?: return
@@ -43621,7 +43626,7 @@ class MyLocationService : LifecycleService() {
         }
     }
 
-    // Codex: Обновляем ограничения непосредственно в состоянии обработчика GPS.
+    // # Кодекс: Обновляем ограничения непосредственно в состоянии обработчика GPS.
     private fun addItem(newItem: ListOgrFakt1) {
         activeLimitations = (activeLimitations + newItem).sortedBy { it.piketNachalo }
     }
@@ -43646,7 +43651,7 @@ class MyLocationService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        // Codex: сигналим при неожиданном вызове onDestroy, когда Android ещё выполняет код процесса.
+        // # Кодекс: сигналим при неожиданном вызове onDestroy, когда Android ещё выполняет код процесса.
         val interrupted = isRunning && navigationSession(this).contains(SESSION_ROUTE)
         stopNavigationAlarm()
         isRunning = false
@@ -43656,7 +43661,7 @@ class MyLocationService : LifecycleService() {
         navigationWakeLock = null
         super.onDestroy()
         locProvider.removeLocationUpdates(locCallback)
-        // Codex: Перед очисткой состояния сервиса останавливаем обработчик и удаляем точки из очереди.
+        // # Кодекс: Перед очисткой состояния сервиса останавливаем обработчик и удаляем точки из очереди.
         locationUpdateJob?.cancel()
         locationUpdates.cancel()
         advanceVoice?.close()
@@ -43669,7 +43674,7 @@ class MyLocationService : LifecycleService() {
         clipQueues.values.forEach { it.clear() }
         soundPoolTreck.release()
 
-        // Codex: При остановке сервиса очищаем список ограничений.
+        // # Кодекс: При остановке сервиса очищаем список ограничений.
         activeLimitations = emptyList()
 
         // 2. Очищаем чёрный список удалённых ID (чтобы ID из чётного пути не блокировали нечётный при следующем старте)
@@ -43701,24 +43706,24 @@ class MyLocationService : LifecycleService() {
         private const val WAKE_LOCK_RENEWAL_NANOS = 60_000_000_000L
         private const val LOCATION_RETRY_NANOS = 10_000_000_000L
 
-        // Codex: состояние сессии хранится в закрытых настройках приложения.
+        // # Кодекс: состояние сессии хранится в закрытых настройках приложения.
         private fun navigationSession(context: Context): SharedPreferences =
             context.getSharedPreferences("navigation_session", MODE_PRIVATE)
 
-        // Codex: пакеты предыдущего запуска не должны возвращать старые предупреждения.
+        // # Кодекс: пакеты предыдущего запуска не должны возвращать старые предупреждения.
         private var activeNavigationSessionId: Long? = null
 
         internal fun isCurrentNavigationUpdate(location: LocationModel): Boolean =
             activeNavigationSessionId == location.navigationSessionId
 
-        // Codex: явный стоп закрывает сессию до остановки сервиса Android.
+        // # Кодекс: явный стоп закрывает сессию до остановки сервиса Android.
         internal fun stopNavigation(context: Context) {
             activeNavigationSessionId = null
             navigationSession(context).edit(commit = true) { remove(SESSION_ROUTE) }
             context.stopService(Intent(context, MyLocationService::class.java))
         }
 
-        // Codex: Ключ параметра с идентификатором выбранного маршрута в Room.
+        // # Кодекс: Ключ параметра с идентификатором выбранного маршрута в Room.
         const val EXTRA_ROUTE_ID = "com.mikhail_ryumkin_r.my_gps_assistant.extra.ROUTE_ID"
         const val LOC_MODEL_INTENT = "loc_model_intent"
         const val CHANNEL_ID_CHET = "channel_1_chet"

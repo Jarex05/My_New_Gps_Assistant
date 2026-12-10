@@ -59,7 +59,7 @@ object DialogManager {
 
     // ************************************************************
 
-    // Codex: подтверждаем сохранение только после завершения записи в базу.
+    // # Кодекс: подтверждаем сохранение только после завершения записи в базу.
     fun showSaveDialog(
         context: Context,
         scope: CoroutineScope,
@@ -69,7 +69,7 @@ object DialogManager {
     ): AlertDialog {
         val binding = SaveDialogBinding.inflate(LayoutInflater.from(context), null, false)
         val dialog = AlertDialog.Builder(context).setView(binding.root).create()
-        // Codex: случайное нажатие снаружи или кнопка «Назад» не закрывают черновик.
+        // # Кодекс: случайное нажатие снаружи или кнопка «Назад» не закрывают черновик.
         dialog.setCancelable(false)
         dialog.setCanceledOnTouchOutside(false)
         binding.tvDistance.text = context.getString(R.string.track_save_distance, distance)
@@ -88,7 +88,7 @@ object DialogManager {
                 return@setOnClickListener
             }
 
-            // Codex: блокируем повторное нажатие, а при ошибке оставляем название в форме.
+            // # Кодекс: блокируем повторное нажатие, а при ошибке оставляем название в форме.
             setSaving(true)
             scope.launch {
                 try {
@@ -106,7 +106,7 @@ object DialogManager {
                 Toast.makeText(context, R.string.track_save_success, Toast.LENGTH_SHORT).show()
             }
         }
-        // Codex: отменяем запись только после явного подтверждения.
+        // # Кодекс: отменяем запись только после явного подтверждения.
         val discardDialog = AlertDialog.Builder(context)
             .setTitle(R.string.track_discard_title)
             .setMessage(R.string.track_discard_message)

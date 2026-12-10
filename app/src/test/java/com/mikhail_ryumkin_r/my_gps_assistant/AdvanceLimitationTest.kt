@@ -10,21 +10,21 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Codex: проверяем склонение и длину участка с учётом обоих граничных пикетов в обоих направлениях.
+// # Кодекс: проверяем склонение и длину участка с учётом обоих граничных пикетов в обоих направлениях.
 class AdvanceLimitationTest {
     @Test
     fun spellsCompositeKilometerAndLength() {
         val limit = AdvanceLimitation(40, 7625, 5, 7626, 6, oddDirection = false)
         assertTrue(limit.isValid())
         val speech = limit.speechParts()
-        // Codex: скорость и единицы измерения передаются голосу словами.
+        // # Кодекс: скорость и единицы измерения передаются голосу словами.
         assertEquals("Через два километра, ограничение скорости сорок километров в час.", speech.speed)
         assertEquals(
             "Через два километра, ограничение скорости двадцать пять километров в час.",
             limit.copy(speed = 25).speechParts().speed
         )
         assertEquals(
-            "На семь тысяч шестьсот двадцать пятом километре " +
+            "На семь шестьсот двадцать пятом километре " +
                 "на пятом пикете. Протяжённостью один километр двести метров.",
             speech.section
         )
@@ -41,7 +41,7 @@ class AdvanceLimitationTest {
         assertFalse(odd.copy(oddDirection = false).isValid())
     }
 
-    // Codex: проверяем учёт конечного пикета внутри километра и на границе километров.
+    // # Кодекс: проверяем учёт конечного пикета внутри километра и на границе километров.
     @Test
     fun countsBothBoundaryPicketsWithinAndAcrossKilometers() {
         val two = AdvanceLimitation(40, 6915, 2, 6915, 3, oddDirection = false)
@@ -54,7 +54,7 @@ class AdvanceLimitationTest {
         assertTrue(across.speechParts().section.endsWith("Протяжённостью один километр сто метров."))
     }
 
-    // Codex: проверяем связки отдельно от базовой фразы.
+    // # Кодекс: проверяем связки отдельно от базовой фразы.
     @Test
     fun usesContextOnlyForTheSameDirectionAndAdjacentLocations() {
         val first = AdvanceLimitation(40, 7125, 5, 7125, 9, oddDirection = false)
@@ -65,12 +65,12 @@ class AdvanceLimitationTest {
             "И также на данном километре, но только шестом пикете"
         ))
         assertTrue(first.copy(startKm = 7126, endKm = 7126).speechParts(first).speed.startsWith(
-            "А на следующем, семь тысяч сто двадцать шестом километре на пятом пикете"
+            "А на следующем, семь сто двадцать шестом километре на пятом пикете"
         ))
         assertTrue(first.copy(oddDirection = true).speechParts(first).speed.startsWith("Через два километра"))
         val odd = first.copy(oddDirection = true, endPicket = 1)
         assertTrue(odd.copy(startKm = 7124, endKm = 7124).speechParts(odd).speed.startsWith(
-            "А на следующем, семь тысяч сто двадцать четвёртом километре"
+            "А на следующем, семь сто двадцать четвёртом километре"
         ))
     }
 
@@ -82,7 +82,7 @@ class AdvanceLimitationTest {
         val opening = first.speechParts(startsSharedPoint = true)
         assertEquals("Через два километра, ограничение скорости сорок километров в час.", opening.speed)
         assertEquals(
-            "На шесть тысяч девятьсот пятнадцатом километре на втором пикете ограничение действует двести метров.",
+            "На шесть девятьсот пятнадцатом километре на втором пикете ограничение действует двести метров.",
             opening.section
         )
         assertEquals(
@@ -119,7 +119,7 @@ class AdvanceLimitationTest {
         assertEquals(first.speechParts(), first.speechParts(continuationIndex = 5))
     }
 
-    // Codex: проверяем, что реальные фрагменты покрывают границы километров и варианты связок.
+    // # Кодекс: проверяем, что реальные фрагменты покрывают границы километров и варианты связок.
     @Test
     fun rendersDetailedWarningsUsingPackagedBogdanClips() {
         val relativePath = "src/main/assets/bogdan_navigation_pcm.zip"
@@ -204,6 +204,15 @@ class AdvanceLimitationTest {
             assertTrue(renderBogdanSpeech(speech.speed, fragments).isNotEmpty())
             assertTrue(renderBogdanSpeech(speech.section, fragments).isNotEmpty())
         }
+
+        val example = shared.copy(startKm = 6908, startPicket = 10, endKm = 6908, endPicket = 9, oddDirection = true)
+        val opening = example.speechParts(startsSharedPoint = true)
+        assertTrue(opening.joinLocation)
+        assertTrue(opening.openingWithLocation().contains(
+            "сорок километров в час на шесть девятьсот восьмом километре на десятом пикете"
+        ))
+        assertTrue(fragments.getValue("на шесть девятьсот восьмом километре").isNotEmpty())
+        assertTrue(renderBogdanSpeech(opening.openingWithLocation(), fragments).isNotEmpty())
     }
 
     @Test
@@ -211,7 +220,21 @@ class AdvanceLimitationTest {
         val limit = AdvanceLimitation(25, 7000, 10, 7000, 10, oddDirection = true)
         assertTrue(limit.speechParts().section.contains("На семитысячном километре на десятом пикете"))
         assertTrue(limit.speechParts().section.endsWith("сто метров."))
-        assertTrue(limit.copy(startKm = 7620, endKm = 7620).speechParts().section.contains("На семь тысяч шестьсот двадцатом"))
+        assertTrue(limit.copy(startKm = 7620, endKm = 7620).speechParts().section.contains("На семь шестьсот двадцатом"))
         assertTrue(limit.copy(startKm = 10000, endKm = 10000).speechParts().section.contains("На десятитысячном"))
+    }
+
+    @Test
+    fun shortensKilometersWithHundredsAndKeepsTheGrammaticalEnding() {
+        val examples = mapOf(
+            6908 to "шесть девятьсот восьмом",
+            7200 to "семь двухсотом",
+            7201 to "семь двести первом",
+            7008 to "семь тысяч восьмом"
+        )
+        for ((km, spoken) in examples) {
+            val limit = AdvanceLimitation(40, km, 10, km, 9, oddDirection = true)
+            assertTrue(limit.speechParts().section.startsWith("На $spoken километре на десятом пикете"))
+        }
     }
 }

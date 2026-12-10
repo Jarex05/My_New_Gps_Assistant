@@ -50,7 +50,7 @@ android {
     }
 
     androidResources {
-        // Route packs contain gzip streams that the route importer opens directly.
+        // # Кодекс: Встроенные маршруты хранятся в gzip. Импортёр читает эти файлы напрямую.
         noCompress += "routepack"
     }
 }
@@ -64,9 +64,9 @@ configurations {
 
 dependencies {
 
-    // Codex: извлекаем текст ДУ-61 на поддерживаемых версиях Android.
+    // # Кодекс: извлекаем текст ДУ-61 на поддерживаемых версиях Android.
     implementation(libs.pdfbox.android) {
-        // Codex: для чтения текстовой таблицы не нужны модули проверки подписей и шифрования.
+        // # Кодекс: для чтения текстовой таблицы не нужны модули проверки подписей и шифрования.
         exclude(group = "org.bouncycastle")
     }
     implementation(libs.osmdroid.android)

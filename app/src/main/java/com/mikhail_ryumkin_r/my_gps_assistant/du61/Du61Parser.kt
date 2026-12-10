@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 internal enum class Du61Direction(val mainTrack: Int) {
     EVEN(2), ODD(1);
 
-    // Codex: проверяем порядок ввода по направлению и возвращаем диапазон для поиска.
+    // # Кодекс: проверяем порядок ввода по направлению и возвращаем диапазон для поиска.
     fun kilometerRange(from: Int?, to: Int?): IntRange? {
         if (from == null || to == null || from !in 1..9999 || to !in 1..9999) return null
         return when (this) {
@@ -27,14 +27,14 @@ internal data class Du61Limit(val start: Du61Point, val end: Du61Point, val spee
 
 internal data class Du61Glyph(val x: Float, val y: Float, val text: String)
 
-// Codex: сохраняем текст двух граф скорости отдельно, чтобы различать их в предпросмотре.
+// # Кодекс: сохраняем текст двух граф скорости отдельно, чтобы различать их в предпросмотре.
 internal data class Du61Row(val page: Int, val place: String, val speed: String, val signalSpeed: String = "")
 
 internal data class Du61Match(val limit: Du61Limit, val source: Du61Row, val speedFromSignalColumn: Boolean)
 
 internal data class Du61Selection(val matches: List<Du61Match>, val unsupportedSpeeds: Int)
 
-// Codex: разбираем текстовую таблицу ДУ-61 по координатам символов.
+// # Кодекс: разбираем текстовую таблицу ДУ-61 по координатам символов.
 internal object Du61Parser {
     private val columns = floatArrayOf(38f, 209.6f, 295.4f, 348.2f, 401f)
     private val totalPattern = Regex("""ВСЕГО\s+ПРЕДУПРЕЖДЕНИЙ\s*:\s*(\d+)""")
@@ -73,7 +73,7 @@ internal object Du61Parser {
                     speeds.clear()
                     signalSpeeds.clear()
                 }
-                // Codex: читаем скорость из двух граф отдельно от времени и особых условий.
+                // # Кодекс: читаем скорость из двух граф отдельно от времени и особых условий.
                 val place = readCell(line, separators, 0)
                 val speed = readCell(line, separators, 2)
                 val signalSpeed = readCell(line, separators, 3)
@@ -83,7 +83,7 @@ internal object Du61Parser {
             }
             finishRow()
         }
-        // Codex: не предлагаем частично распознанный документ для записи в базу.
+        // # Кодекс: не предлагаем частично распознанный документ для записи в базу.
         require(rows.isNotEmpty() && printedTotal == rows.size)
         return rows
     }
@@ -95,7 +95,7 @@ internal object Du61Parser {
                 glyph !== separators[index]
         }.joinToString("") { it.text }.trim()
 
-    // Codex: определяем направление по начальным километрам первых разных отметок в порядке PDF.
+    // # Кодекс: определяем направление по начальным километрам первых разных отметок в порядке PDF.
     fun detectDirection(rows: List<Du61Row>): Du61Direction? {
         val kilometers = rows.asSequence()
             .mapNotNull { readRange(normalize(it.place))?.first?.km }
@@ -134,7 +134,7 @@ internal object Du61Parser {
             val high = maxOf(range.first, range.second)
             if (low.km > kilometers.last || high.km < kilometers.first) continue
 
-            // Codex: проверяем числовые скорости из обеих граф; отметка УСТ скорости не задаёт.
+            // # Кодекс: проверяем числовые скорости из обеих граф; отметка УСТ скорости не задаёт.
             val regularSpeed = readSpeed(row.speed)
             val signalSpeed = readSpeed(row.signalSpeed)
             val (start, end) = if (direction == Du61Direction.EVEN) low to high else high to low
@@ -151,7 +151,7 @@ internal object Du61Parser {
         }
 
         val uniqueMatches = matches.distinctBy { it.limit }
-        // Codex: нечётную выборку показываем и добавляем в порядке движения.
+        // # Кодекс: нечётную выборку показываем и добавляем в порядке движения.
         val orderedMatches = if (direction == Du61Direction.ODD)
             uniqueMatches.sortedWith(compareByDescending<Du61Match> { it.limit.start }.thenByDescending { it.limit.end })
         else uniqueMatches

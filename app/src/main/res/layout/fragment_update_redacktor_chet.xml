@@ -12,7 +12,7 @@
     android:paddingBottom="10dp"
     tools:context=".fragments.chet.redacktor.update.UpdateRedacktorFragmentChet">
 
-    <!-- Codex: поля расположены компактными строками, а кнопки закреплены снизу. -->
+    <!-- # Кодекс: поля расположены компактными строками, а кнопки закреплены снизу. -->
     <TextView
         android:id="@+id/textView35"
         android:layout_width="match_parent"
@@ -33,7 +33,12 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
-            android:ems="10"
+            android:gravity="center"
+            android:fontFeatureSettings="tnum"
+            android:singleLine="true"
+            android:imeOptions="actionNext"
+            android:nextFocusForward="@id/update_pk_start_redacktor_chet"
+            android:nextFocusDown="@id/update_pk_start_redacktor_chet"
             android:hint="@string/fragment_update_km_start_redacktor_chet"
             android:importantForAutofill="no"
             android:inputType="number"
@@ -47,7 +52,12 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
-            android:ems="10"
+            android:gravity="center"
+            android:fontFeatureSettings="tnum"
+            android:singleLine="true"
+            android:imeOptions="actionNext"
+            android:nextFocusForward="@id/update_minus_redacktor_chet"
+            android:nextFocusDown="@id/update_minus_redacktor_chet"
             android:hint="@string/fragment_update_pk_start_redacktor_chet"
             android:inputType="number"
             android:maxLength="2"
@@ -61,33 +71,38 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="vertical">
 
         <EditText
             android:id="@+id/update_minus_redacktor_chet"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
-            android:ems="10"
+            android:gravity="center"
+            android:fontFeatureSettings="tnum"
+            android:singleLine="true"
+            android:imeOptions="actionNext"
+            android:nextFocusForward="@id/update_plus_redacktor_chet"
+            android:nextFocusDown="@id/update_plus_redacktor_chet"
             android:hint="@string/fragment_update_minus_redacktor_chet"
             android:inputType="number"
             android:textColor="#000000"
-            tools:ignore="Autofill,HardcodedText,TextContrastCheck"
-            android:layout_weight="1" />
+            tools:ignore="Autofill,HardcodedText,TextContrastCheck" />
 
         <EditText
             android:id="@+id/update_plus_redacktor_chet"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
-            android:ems="10"
+            android:gravity="center"
+            android:fontFeatureSettings="tnum"
+            android:singleLine="true"
+            android:imeOptions="actionDone"
             android:hint="@string/fragment_update_plus_redacktor_chet"
             android:importantForAutofill="no"
             android:inputType="number"
             android:textColor="#000000"
-            tools:ignore="HardcodedText,MissingConstraints,TextContrastCheck"
-            android:layout_weight="1"
-            android:layout_marginStart="10dp" />
+            tools:ignore="HardcodedText,MissingConstraints,TextContrastCheck" />
     </LinearLayout>
 
     <Space

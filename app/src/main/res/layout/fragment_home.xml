@@ -102,7 +102,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- Codex: список начинается под элементами управления и прокручивается в доступной области. -->
+    <!-- # Кодекс: список начинается под элементами управления и прокручивается в доступной области. -->
     <androidx.constraintlayout.widget.Barrier
         android:id="@+id/activeLimitationsTop"
         android:layout_width="wrap_content"
@@ -111,7 +111,7 @@
         app:barrierDirection="bottom"
         app:constraint_referenced_ids="fStartStop,fCenter,tvKmPk" />
 
-    <!-- Codex: у каждой записи своя полоса прогресса. -->
+    <!-- # Кодекс: у каждой записи своя полоса прогресса. -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/activeLimitations"
         android:layout_width="0dp"

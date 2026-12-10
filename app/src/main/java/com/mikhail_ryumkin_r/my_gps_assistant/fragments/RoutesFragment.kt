@@ -61,7 +61,7 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
         return binding.root
     }
 
-    // Codex: читаем и проверяем файл до добавления маршрута в базу.
+    // # Кодекс: читаем и проверяем файл до добавления маршрута в базу.
     private val importChooser = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) importFromPhone(uri)
     }
@@ -161,7 +161,7 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
                             views.routeImportBar.isIndeterminate = true
                             views.routeImportStatus.setText(R.string.route_import_saving)
                         }
-                        // Keep the database record and the completed file together on cancellation.
+                        // # Кодекс: При отмене сохраняем согласованность записи в базе и готового файла.
                         withContext(NonCancellable) {
                             model.insertTrack(track.copy(fromCatalog = fromCatalog))
                             saved = true
@@ -229,7 +229,7 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
         }
     }
 
-    // Codex: сохраняем в выбранную папку файл нового формата.
+    // # Кодекс: сохраняем в выбранную папку файл нового формата.
     private val exportChooser = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val item = trackItem
         trackItem = null
@@ -258,7 +258,7 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
                             else writer.write(TrackFileFormat.encode(track))
                         }
                     } catch (e: Exception) {
-                        // Codex: при ошибке убираем только что созданный неполный файл.
+                        // # Кодекс: при ошибке убираем только что созданный неполный файл.
                         runCatching { file.delete() }
                         throw e
                     }

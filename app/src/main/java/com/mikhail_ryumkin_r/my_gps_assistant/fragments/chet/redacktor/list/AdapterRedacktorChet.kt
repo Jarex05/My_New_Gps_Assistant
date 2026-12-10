@@ -19,7 +19,7 @@ class AdapterRedacktorChet(listMain: ArrayList<ListItemRedacktorChet>, private v
         private val binding = ItemRedacktorChetBinding.bind(view)
 
         fun setData(item: ListItemRedacktorChet) = with(binding){
-            // Codex: используем цифровой формат маршрутных отметок.
+            // # Кодекс: используем цифровой формат маршрутных отметок.
             kmItemRedacktorChet.text = String.format(Locale.ROOT, "%d", item.startChet)
             pkItemRedacktorChet.text = String.format(Locale.ROOT, "%d", item.picketStartChet)
             minusItemRedactorChet.text = item.minusChet

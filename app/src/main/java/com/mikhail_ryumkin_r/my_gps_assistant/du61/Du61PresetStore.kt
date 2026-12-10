@@ -12,7 +12,7 @@ internal data class Du61Preset(
     val speedTo: String = ""
 )
 
-// Codex: сохраняем в настройках даже незаполненные поля и делим пресеты по направлению.
+// # Кодекс: сохраняем в настройках даже незаполненные поля и делим пресеты по направлению.
 internal class Du61PresetStore(context: Context) {
     private val preferences = context.getSharedPreferences("du61_presets", Context.MODE_PRIVATE)
 

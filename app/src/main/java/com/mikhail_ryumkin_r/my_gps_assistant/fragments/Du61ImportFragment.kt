@@ -69,7 +69,7 @@ class Du61ImportFragment : Fragment() {
         screen.selectPdf.setOnClickListener {
             openPdf.launch(arrayOf("application/pdf"))
         }
-        // Codex: проверяем соответствие уже загруженному PDF при ручном выборе направления.
+        // # Кодекс: проверяем соответствие уже загруженному PDF при ручном выборе направления.
         val onDirectionClick = View.OnClickListener {
             val detected = fileDirection
             if (detected != null && detected != selectedDirection(screen)) {
@@ -78,7 +78,7 @@ class Du61ImportFragment : Fragment() {
         }
         screen.du61Even.setOnClickListener(onDirectionClick)
         screen.du61Odd.setOnClickListener(onDirectionClick)
-        // Codex: правила ввода доступны в отдельном окне, чтобы форма помещалась целиком.
+        // # Кодекс: правила ввода доступны в отдельном окне, чтобы форма помещалась целиком.
         screen.filterHelp.setOnClickListener {
             dialog = AlertDialog.Builder(requireContext())
                 .setTitle(R.string.du61_filter_help_title)
@@ -90,7 +90,7 @@ class Du61ImportFragment : Fragment() {
         render()
     }
 
-    // Codex: изменения четырёх полей сохраняются сразу, независимо от загрузки PDF.
+    // # Кодекс: изменения четырёх полей сохраняются сразу, независимо от загрузки PDF.
     private fun setupPresets(screen: FragmentDu61ImportBinding) {
         loadPresets(screen)
         screen.direction.setOnCheckedChangeListener { _, _ ->
@@ -133,7 +133,7 @@ class Du61ImportFragment : Fragment() {
         card.speedFrom.setText(preset.speedFrom)
         card.speedTo.setText(preset.speedTo)
         val fields = listOf(card.kmFrom, card.kmTo, card.speedFrom, card.speedTo)
-        // Codex: одинаковые поля разных пресетов получают собственный порядок клавиши «Далее».
+        // # Кодекс: одинаковые поля разных пресетов получают собственный порядок клавиши «Далее».
         for (field in fields) field.id = View.generateViewId()
         for ((field, next) in fields.zipWithNext()) {
             field.nextFocusDownId = next.id
@@ -186,7 +186,7 @@ class Du61ImportFragment : Fragment() {
         }
     }
 
-    // Codex: после ручной смены предлагаем другой PDF или возвращаем направление текущего файла.
+    // # Кодекс: после ручной смены предлагаем другой PDF или возвращаем направление текущего файла.
     private fun showDirectionMismatch(
         screen: FragmentDu61ImportBinding,
         detected: Du61Direction,
@@ -217,11 +217,11 @@ class Du61ImportFragment : Fragment() {
         screen.direction.check(if (direction == Du61Direction.EVEN) R.id.du61Even else R.id.du61Odd)
     }
 
-    // Codex: выборка и удаление используют одно и то же выбранное направление.
+    // # Кодекс: выборка и удаление используют одно и то же выбранное направление.
     private fun selectedDirection(screen: FragmentDu61ImportBinding): Du61Direction =
         if (screen.direction.checkedRadioButtonId == R.id.du61Even) Du61Direction.EVEN else Du61Direction.ODD
 
-    // Codex: каждая выборка добавляется отдельной операцией после просмотра диапазонов.
+    // # Кодекс: каждая выборка добавляется отдельной операцией после просмотра диапазонов.
     private fun showPreview(
         card: ItemDu61PresetBinding,
         direction: Du61Direction,
@@ -229,7 +229,7 @@ class Du61ImportFragment : Fragment() {
     ) {
         val kmFrom = preset.kmFrom.toIntOrNull()
         val kmTo = preset.kmTo.toIntOrNull()
-        // Codex: проверяем километры в порядке выбранного направления.
+        // # Кодекс: проверяем километры в порядке выбранного направления.
         val kilometers = direction.kilometerRange(kmFrom, kmTo)
         if (kilometers == null) {
             val message = if (direction == Du61Direction.EVEN) R.string.du61_invalid_km
@@ -257,7 +257,7 @@ class Du61ImportFragment : Fragment() {
                 R.string.du61_preview_row, limit.start.km, limit.start.picket,
                 limit.end.km, limit.end.picket, limit.speed, match.source.page, match.source.place
             )
-            // Codex: отмечаем графу сигнала и наличие озвучивания для импортируемой скорости.
+            // # Кодекс: отмечаем графу сигнала и наличие озвучивания для импортируемой скорости.
             if (match.speedFromSignalColumn) {
                 val label = if (limit.speed in MyDbNameClass.ANNOUNCED_LIMITATION_SPEEDS)
                     R.string.du61_speed_from_signal_column else R.string.du61_signal_speed_without_audio
@@ -274,7 +274,7 @@ class Du61ImportFragment : Fragment() {
                     action = { dbManager.insertDu61(direction, selection.matches.map { it.limit }) },
                     onError = { showPresetStatus(card, it) }
                 ) { inserted ->
-                    // Codex: сохраняем поля пресета для следующего применения.
+                    // # Кодекс: сохраняем поля пресета для следующего применения.
                     showPresetStatus(card, getString(R.string.du61_inserted, inserted, items.size - inserted))
                 }
             }
@@ -286,7 +286,7 @@ class Du61ImportFragment : Fragment() {
         card.presetStatus.isVisible = text.isNotEmpty()
     }
 
-    // Codex: меняем только пресеты выбранного направления, базу предупреждений не открываем.
+    // # Кодекс: меняем только пресеты выбранного направления, базу предупреждений не открываем.
     private fun confirmDeletePreset(
         screen: FragmentDu61ImportBinding,
         direction: Du61Direction,
@@ -353,7 +353,7 @@ class Du61ImportFragment : Fragment() {
         val screen = binding ?: return
         screen.fileName.text = fileLabel ?: getString(R.string.du61_no_file)
         screen.progress.isVisible = busy
-        // Codex: не меняем направление, пока приложение читает PDF или обновляет базу.
+        // # Кодекс: не меняем направление, пока приложение читает PDF или обновляет базу.
         screen.du61Even.isEnabled = !busy
         screen.du61Odd.isEnabled = !busy
         screen.selectPdf.isEnabled = !busy

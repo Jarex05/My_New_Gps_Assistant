@@ -62,7 +62,7 @@ class MyLocationServiceRecording : Service() {
     private var faktStartKm: Int = 0
     private var faktFinishKm: Int = 0
 
-    // Codex: используем только метраж и точки, принятые фильтром записи.
+    // # Кодекс: используем только метраж и точки, принятые фильтром записи.
     private val gpsFilter = RecordingGpsFilter<Location> { previous, current -> previous.distanceTo(current) }
     private lateinit var locProviderRecording: FusedLocationProviderClient
     private lateinit var locRequestRecording: LocationRequest
@@ -138,14 +138,14 @@ class MyLocationServiceRecording : Service() {
         override fun onLocationResult(lResult: LocationResult) {
             super.onLocationResult(lResult)
             val currentLocationRecording = lResult.lastLocation ?: return
-            // Codex: кэшированная точка не должна становиться началом нового отрезка.
+            // # Кодекс: кэшированная точка не должна становиться началом нового отрезка.
             val fixAgeNanos = SystemClock.elapsedRealtimeNanos() - currentLocationRecording.elapsedRealtimeNanos
             if (fixAgeNanos !in 0L..10_000_000_000L) return
             if (currentLocationRecording.latitude !in -90.0..90.0 ||
                 currentLocationRecording.longitude !in -180.0..180.0
             ) return
 
-            // Codex: проверяем точность, время и скорость до изменения метража.
+            // # Кодекс: проверяем точность, время и скорость до изменения метража.
             val speedAccuracy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 currentLocationRecording.hasSpeedAccuracy()
             ) currentLocationRecording.speedAccuracyMetersPerSecond else null
@@ -1420,7 +1420,7 @@ class MyLocationServiceRecording : Service() {
 
                 }
 
-                // Codex: в файл и на карту попадают только принятые точки маршрута.
+                // # Кодекс: в файл и на карту попадают только принятые точки маршрута.
                 if (update.recordPoint) {
                     geoPointsList.add(GeoPoint(currentLocationRecording.latitude, currentLocationRecording.longitude))
                     sbL.append("${currentLocationRecording.latitude}, ${currentLocationRecording.longitude}, $distance1Recording /")

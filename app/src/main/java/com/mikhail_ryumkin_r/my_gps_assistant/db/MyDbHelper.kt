@@ -20,7 +20,7 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
         db?.execSQL(MyDbNameClass.CREATE_TABLE_CUSTOM_FIELD_NECHET)
     }
 
-    // Codex: обновляем схему без удаления сохранённых маршрутных отметок.
+    // # Кодекс: обновляем схему без удаления сохранённых маршрутных отметок.
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 5 && newVersion >= 5) {
             onCreate(db)
@@ -38,7 +38,7 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
             )
         }
         if (oldVersion < 6 && newVersion >= 6) {
-            // Codex: ручные записи сохраняются; источник добавляется как необязательная графа.
+            // # Кодекс: ручные записи сохраняются; источник добавляется как необязательная графа.
             addColumnIfMissing(db, MyDbNameClass.TABLE_NAME_LIMITATIONS_CHET, MyDbNameClass.COLUMN_LIMITATION_SOURCE)
             addColumnIfMissing(db, MyDbNameClass.TABLE_NAME_LIMITATIONS_NECHET, MyDbNameClass.COLUMN_LIMITATION_SOURCE)
         }
@@ -47,7 +47,7 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
     private fun migrateBrakeType(db: SQLiteDatabase, table: String, oldColumn: String, newColumn: String) {
         if (!addColumnIfMissing(db, table, newColumn)) return
 
-        // Codex: переносим старый переключатель в текстовый тип торможения.
+        // # Кодекс: переносим старый переключатель в текстовый тип торможения.
         db.execSQL(
             "UPDATE $table SET $newColumn = CASE WHEN CAST($oldColumn AS INTEGER) <> 0 THEN ? ELSE ? END",
             arrayOf("Оживление тормозов", "Проба тормозов")

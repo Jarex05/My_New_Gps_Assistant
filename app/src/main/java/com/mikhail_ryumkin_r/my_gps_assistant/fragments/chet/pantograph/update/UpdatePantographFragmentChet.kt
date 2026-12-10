@@ -29,7 +29,7 @@ class UpdatePantographFragmentChet : Fragment() {
     ): View {
         binding = FragmentUpdatePantographChetBinding.inflate(inflater, container, false)
 
-        // Codex: используем цифровой формат маршрутных отметок.
+        // # Кодекс: используем цифровой формат маршрутных отметок.
         binding.edUpdateStartPantographChet.setText(String.format(Locale.ROOT, "%d", args.itemPantographChet.startChet))
         binding.edUpdatePkStartPantographChet.setText(String.format(Locale.ROOT, "%d", args.itemPantographChet.picketStartChet))
 

@@ -12,7 +12,7 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.cos
 
-/** The database holds a reference. The private file holds the points and bounds for each block. */
+/** # Кодекс: В базе хранится ссылка, а во внутреннем файле — точки и границы каждого блока. */
 internal class LongTrack private constructor(
     private val file: File,
     private val pointCount: Int,
@@ -23,7 +23,7 @@ internal class LongTrack private constructor(
         longitude: Double,
         distanceTo: (Double, Double) -> Float,
     ): Float? {
-        // Conservative bounds for the same 2 km search radius as ordinary routes.
+        // # Кодекс: Берём границы с запасом, чтобы искать точки в том же радиусе 2 км, что и у обычных маршрутов.
         val latitudeRadius = 0.02
         val extremeLatitude = (abs(latitude) + latitudeRadius).coerceAtMost(90.0)
         val longitudeRadius = (latitudeRadius / cos(Math.toRadians(extremeLatitude))).coerceAtMost(180.0)

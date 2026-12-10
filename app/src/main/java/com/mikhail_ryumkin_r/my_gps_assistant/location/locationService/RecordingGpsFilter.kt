@@ -2,7 +2,7 @@ package com.mikhail_ryumkin_r.my_gps_assistant.location.locationService
 
 import kotlin.math.abs
 
-// Codex: отделяем оценку движения при записи от получения координат Android.
+// # Кодекс: отделяем оценку движения при записи от получения координат Android.
 internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Float) {
     data class Fix<T>(
         val point: T,
@@ -37,7 +37,7 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
         val previous = previousFix
         val speed = reliableSpeed(fix)
         if (previous == null || secondsBetween(previous, fix) > MAX_GAP_SECONDS) {
-            // Codex: после потери сигнала начинаем новый отсчёт без прибавления скачка.
+            // # Кодекс: после потери сигнала начинаем новый отсчёт без прибавления скачка.
             previousFix = fix
             positionAnchor = fix
             positionCandidate = null
@@ -67,7 +67,7 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
             distanceFromPosition(fix)
         }
 
-        // Codex: сохраняем точку после накопления хода и заметного смещения координат.
+        // # Кодекс: сохраняем точку после накопления хода и заметного смещения координат.
         distanceSincePoint += distance
         val spacing = if (speed != null && speed in MOVEMENT_THRESHOLD..SLOW_SPEED_METERS_PER_SECOND) {
             1f
@@ -95,7 +95,7 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
         val accuracy = fix.speedAccuracyMetersPerSecond ?: return speed
         if (!accuracy.isFinite() || accuracy !in 0f..maxOf(0.5f, speed / 2f)) return null
         if (speed - accuracy >= 0.075f) return speed
-        // Неточная нулевая скорость ещё не подтверждает стоянку.
+        // # Кодекс: Неточная нулевая скорость ещё не подтверждает стоянку.
         // В этом случае движение проверяется по серии координат.
         return if (speed + accuracy < MOVEMENT_THRESHOLD) 0f else null
     }
@@ -124,7 +124,7 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
         return distance > traveledLimit + coordinateUncertainty
     }
 
-    // Codex: измеренная скорость даёт метраж на малом ходу без суммирования дрожания координат.
+    // # Кодекс: измеренная скорость даёт метраж на малом ходу без суммирования дрожания координат.
     private fun distanceFromSpeed(previousSpeed: Float?, speed: Float, seconds: Float): Float {
         if (speed < MOVEMENT_THRESHOLD) {
             pendingMovement = null
@@ -143,7 +143,7 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
         return pending + step
     }
 
-    // Codex: без надёжной скорости учитываем только подтверждённое смещение за пределы погрешности.
+    // # Кодекс: без надёжной скорости учитываем только подтверждённое смещение за пределы погрешности.
     private fun distanceFromPosition(fix: Fix<T>): Float {
         val anchor = positionAnchor ?: fix
         positionAnchor = anchor
@@ -166,7 +166,7 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
             positionCandidate = fix
             return 0f
         }
-        // При медленном движении один замер может добавлять меньше метра.
+        // # Кодекс: При медленном движении один замер может добавлять меньше метра.
         if (displacement < precedingDisplacement + 1f ||
             displacement <= maxOf(4f, anchor.accuracyMeters + fix.accuracyMeters)
         ) return 0f

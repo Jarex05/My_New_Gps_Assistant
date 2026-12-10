@@ -1,0 +1,14 @@
+package com.mikhail_ryumkin_r.my_gps_assistant.fragments
+
+import androidx.annotation.StringRes
+import com.mikhail_ryumkin_r.my_gps_assistant.R
+
+@StringRes
+internal fun redacktorValidationError(startKm: Int, startPk: Int, minus: String, plus: String): Int? =
+    when {
+        startKm == 0 || startPk == 0 -> R.string.redacktor_coordinates_required
+        minus.isEmpty() && plus.isEmpty() -> R.string.redacktor_correction_required
+        minus.isNotEmpty() && plus.isNotEmpty() -> R.string.redacktor_single_correction
+        startPk !in 1..10 -> R.string.redacktor_picket_range
+        else -> null
+    }

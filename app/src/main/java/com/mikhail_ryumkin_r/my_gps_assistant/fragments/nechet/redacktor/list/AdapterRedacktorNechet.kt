@@ -19,7 +19,7 @@ class AdapterRedacktorNechet(listMain: ArrayList<ListItemRedacktorNechet>, priva
         private val binding = ItemRedacktorNechetBinding.bind(view)
 
         fun setData(item: ListItemRedacktorNechet) = with(binding){
-            // Codex: используем цифровой формат маршрутных отметок.
+            // # Кодекс: используем цифровой формат маршрутных отметок.
             kmItemRedacktorNechet.text = String.format(Locale.ROOT, "%d", item.startNechet)
             pkItemRedacktorNechet.text = String.format(Locale.ROOT, "%d", item.picketStartNechet)
             minusItemRedactorNechet.text = item.minusNechet

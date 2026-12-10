@@ -44,7 +44,7 @@ class UpdateCustomFieldFragmentNechet : Fragment() {
 
         binding = FragmentUpdateCustomFieldNechetBinding.inflate(inflater, container, false)
 
-        // Codex: используем цифровой формат маршрутных отметок.
+        // # Кодекс: используем цифровой формат маршрутных отметок.
         binding.edUpdateStartCustomFieldNechet.setText(String.format(Locale.ROOT, "%d", args.itemCustomFieldNechet.startNechetCustom))
         binding.edUpdatePkStartCustomFieldNechet.setText(String.format(Locale.ROOT, "%d", args.itemCustomFieldNechet.picketStartNechetCustom))
         binding.editUpdateCustomFieldNechet.setText(args.itemCustomFieldNechet.fieldNechetCustom)

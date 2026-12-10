@@ -28,7 +28,7 @@
 
         <item
             android:id="@+id/setFragment"
-            android:icon="@drawable/baseline_settings_24"
+            android:icon="@drawable/baseline_edit_24"
             android:title="@string/setFragment"/>
 
     </group>

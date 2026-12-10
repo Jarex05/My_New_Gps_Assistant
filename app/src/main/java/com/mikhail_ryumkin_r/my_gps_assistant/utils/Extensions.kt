@@ -7,7 +7,10 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+
+internal const val RECORDING_EDITOR_BACK_STACK = "recording_editor"
 
 fun Fragment.openFragment(f: Fragment){
     (activity as AppCompatActivity).supportFragmentManager
@@ -17,6 +20,11 @@ fun Fragment.openFragment(f: Fragment){
 }
 
 fun AppCompatActivity.openFragment(f: Fragment){
+    if (supportFragmentManager.backStackEntryCount > 0) {
+        supportFragmentManager.popBackStackImmediate(
+            RECORDING_EDITOR_BACK_STACK, FragmentManager.POP_BACK_STACK_INCLUSIVE
+        )
+    }
     if (supportFragmentManager.fragments.isNotEmpty()){
         if (supportFragmentManager.fragments[0].javaClass == f.javaClass) return
     }

@@ -1,5 +1,5 @@
 <resources>
-    <!-- Codex: убраны ресурсы, на которые больше нет ссылок. -->
+    <!-- # Кодекс: убраны ресурсы, на которые больше нет ссылок. -->
     <string name="app_name">Gps Assistant</string>
     <string name="nav_open">Открыть</string>
     <string name="nav_close">Закрыть</string>
@@ -8,7 +8,7 @@
     <string name="recording_a_route">Запись маршрута</string>
     <string name="settingsPreference">Настройки</string>
     <string name="background_work_guide">Работа в фоне</string>
-    <string name="setFragment">Установка начала записи км</string>
+    <string name="setFragment">Км старта записи и условная длина</string>
     <string name="offSwitch">Чётный</string>
     <string name="onSwitch">Нечётный</string>
     <string name="create">Создать</string>
@@ -110,6 +110,15 @@
     <string name="fragment_add_km_start_redacktor_chet">Км. начало</string>
     <string name="fragment_add_pk_start_redacktor_chet">Пк. начало</string>
     <string name="fragment_add_minus_redacktor_chet">Минус</string>
+    <string name="redacktor_kilometer_short">км</string>
+    <string name="redacktor_picket_short">пк</string>
+    <string name="redacktor_minus_symbol" translatable="false">−</string>
+    <string name="redacktor_plus_symbol" translatable="false">+</string>
+    <string name="redacktor_back">Назад</string>
+    <string name="redacktor_coordinates_required">Введите километр и пикет.</string>
+    <string name="redacktor_correction_required">Заполните поле «Минус» или «Плюс».</string>
+    <string name="redacktor_single_correction">Заполните только одно поле. Второе оставьте пустым.</string>
+    <string name="redacktor_picket_range">Пикет должен быть от 1 до 10.</string>
     <string name="fragment_add_plus_redacktor_chet">Плюс</string>
 
     <!--    Фрагмент Redacktor ADD для нечетного-->
@@ -160,7 +169,7 @@
     <string name="zagolovok_update_redacktor_chet">Изменение километра для автоматического прибавления или уменьшения метража при записи маршрута чётного направления</string>
     <string name="zagolovok_redacktor_nechet">Добавление километра для автоматического прибавления или уменьшения метража при записи маршрута нечётного направления</string>
     <string name="zagolovok_update_redacktor_nechet">Изменение километра для автоматического прибавления или уменьшения метража при записи маршрута нечётного направления</string>
-    <!-- Codex: сообщения о результате импорта и экспорта маршрутов. -->
+    <!-- # Кодекс: сообщения о результате импорта и экспорта маршрутов. -->
     <string name="track_import_success">Маршрут импортирован</string>
     <string name="track_import_invalid">Файл маршрута повреждён или имеет неподдерживаемый формат</string>
     <string name="track_import_failed">Не удалось импортировать маршрут</string>
@@ -173,7 +182,7 @@
     <string name="route_import_cancelling">Отмена импорта…</string>
     <string name="route_import_cancelled">Импорт отменён</string>
     <string name="route_catalog_title">Каталог маршрутов</string>
-    <string name="route_catalog_import">Импортировать</string>
+    <string name="route_catalog_import">Импорт</string>
     <string name="route_catalog_import_named">Импортировать %1$s</string>
     <string name="route_catalog_opening">Открытие маршрута из каталога…</string>
     <string name="route_catalog_unavailable">Каталог маршрутов недоступен</string>
@@ -181,26 +190,26 @@
     <string name="track_export_success">Файл маршрута сохранён</string>
     <string name="track_export_failed">Не удалось сохранить файл маршрута</string>
 
-    <!-- Codex: подсказки и результат сохранения записанного маршрута. -->
+    <!-- # Кодекс: подсказки и результат сохранения записанного маршрута. -->
     <string name="track_save_distance">%1$s км</string>
     <string name="track_save_title_required">Введите название маршрута</string>
     <string name="track_save_success">Маршрут сохранён!</string>
     <string name="track_save_failed">Не удалось сохранить маршрут. Попробуйте ещё раз.</string>
-    <!-- Codex: подтверждение отказа от сохранения записи. -->
+    <!-- # Кодекс: подтверждение отказа от сохранения записи. -->
     <string name="track_discard_title">Не сохранять маршрут?</string>
     <string name="track_discard_message">Записанный маршрут будет потерян. Вы уверены?</string>
     <string name="track_discard_keep">Вернуться</string>
     <string name="track_discard_confirm">Не сохранять</string>
-    <!-- Codex: декоративный разделитель без переводимого текста. -->
+    <!-- # Кодекс: декоративный разделитель без переводимого текста. -->
     <string name="settings_km_hint">Километр</string>
     <string name="settings_train_length_hint">Условная длина</string>
     <string name="settings_save">Сохранить</string>
-    <!-- Codex: подписи списка действующих и предстоящих ограничений. -->
+    <!-- # Кодекс: подписи списка действующих и предстоящих ограничений. -->
     <string name="home_no_active_limitations">Ограничений нет</string>
     <string name="home_limitation_speed">%1$d</string>
     <string name="home_limitation_section">%1$d км %2$d пк — %3$d км %4$d пк</string>
     <string name="home_limitation_progress">Проезд ограничения %1$d км/ч, %2$s</string>
-    <!-- Codex: состояния фоновой навигации в постоянном уведомлении. -->
+    <!-- # Кодекс: состояния фоновой навигации в постоянном уведомлении. -->
     <string name="navigation_gps_waiting">Ожидание свежих координат GPS</string>
     <string name="recording_speed">%1$s км/ч</string>
     <string name="recording_distance">%1$s км</string>
@@ -208,10 +217,10 @@
     <string name="navigation_gps_lost">Потерян сигнал GPS. Предупреждения приостановлены</string>
     <string name="navigation_gps_disabled">Геолокация выключена. Предупреждения приостановлены</string>
     <string name="navigation_gps_no_permission">Требуется доступ к точной геолокации</string>
-    <!-- Codex: переключатель нового сценария озвучивания за два километра. -->
+    <!-- # Кодекс: переключатель нового сценария озвучивания за два километра. -->
     <string name="detailed_advance_warning">Подробное предупреждение за 2 км</string>
     <string name="detailed_advance_warning_description">Включено — Богдан озвучивает скорость, километр, пикет и длину участка. Выключено — звучит короткая запись Богдана.</string>
-    <!-- Codex: состояние подготовки приложения и повтор открытия баз. -->
+    <!-- # Кодекс: состояние подготовки приложения и повтор открытия баз. -->
     <string name="startup_preparing">Подготовка приложения…</string>
     <string name="startup_failed">Не удалось открыть данные приложения</string>
     <string name="startup_routes_failed">Не удалось открыть базу маршрутов</string>

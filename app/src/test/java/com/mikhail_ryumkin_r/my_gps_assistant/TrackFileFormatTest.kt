@@ -8,7 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-// Codex: проверяем совместимость старых файлов и экспорт названий с разделителями.
+// # Кодекс: проверяем совместимость старых файлов и экспорт названий с разделителями.
 class TrackFileFormatTest {
     private val track = TrackItemChet(null, "Кольцо #1 + 100%", "-12,345", "55.75, 37.61, -12345.0 /")
 

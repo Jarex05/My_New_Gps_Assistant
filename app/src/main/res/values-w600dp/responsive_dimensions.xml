@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Codex: на широком экране увеличиваем боковые отступы форм. -->
+    <!-- # Кодекс: на широком экране увеличиваем боковые отступы форм. -->
     <dimen name="responsive_screen_padding">32dp</dimen>
 </resources>

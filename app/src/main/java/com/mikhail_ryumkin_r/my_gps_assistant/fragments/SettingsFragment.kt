@@ -22,7 +22,7 @@ class SettingsFragment : Fragment(R.layout.fragment_responsive_settings) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val screen = FragmentResponsiveSettingsBinding.bind(view)
-        // Codex: сохраняем прежние ключи и значения настроек на новом экране.
+        // # Кодекс: сохраняем прежние ключи и значения настроек на новом экране.
         screen.detailedSwitch.isChecked = preferences.getBoolean("detailed_advance_warning", true)
         screen.detailedSwitch.setOnCheckedChangeListener { _, checked ->
             preferences.edit { putBoolean("detailed_advance_warning", checked) }

@@ -41,7 +41,7 @@ class UpdateCustomFieldFragmentChet : Fragment() {
 
         binding = FragmentUpdateCustomFieldChetBinding.inflate(inflater, container, false)
 
-        // Codex: используем цифровой формат маршрутных отметок.
+        // # Кодекс: используем цифровой формат маршрутных отметок.
         binding.edUpdateStartCustomFieldChet.setText(String.format(Locale.ROOT, "%d", args.itemCustomFieldChet.startChetCustom))
         binding.edUpdatePkStartCustomFieldChet.setText(String.format(Locale.ROOT, "%d", args.itemCustomFieldChet.picketStartChetCustom))
         binding.editUpdateCustomFieldChet.setText(args.itemCustomFieldChet.fieldChetCustom)

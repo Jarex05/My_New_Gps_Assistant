@@ -12,7 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <!-- Codex: общий контейнер измеряет содержимое между панелями по фактической высоте окна. -->
+        <!-- # Кодекс: общий контейнер измеряет содержимое между панелями по фактической высоте окна. -->
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/mainContent"
             android:layout_width="match_parent"
@@ -83,7 +83,7 @@
             </androidx.coordinatorlayout.widget.CoordinatorLayout>
         </androidx.constraintlayout.widget.ConstraintLayout>
 
-        <!-- Codex: экран подготовки закрывает элементы управления до готовности приложения. -->
+        <!-- # Кодекс: экран подготовки закрывает элементы управления до готовности приложения. -->
         <LinearLayout
             android:id="@+id/startupOverlay"
             android:layout_width="match_parent"
@@ -112,7 +112,7 @@
                 android:text="@string/startup_preparing"
                 android:textAppearance="?attr/textAppearanceBody1" />
 
-            <!-- Codex: короткая причина видна на устройстве даже без подключения к Logcat. -->
+            <!-- # Кодекс: короткая причина видна на устройстве даже без подключения к Logcat. -->
             <TextView
                 android:id="@+id/startupDiagnostic"
                 android:layout_width="wrap_content"
@@ -148,6 +148,7 @@
         android:layout_height="match_parent"
         android:layout_gravity="start"
         app:itemIconTint="@color/icon_nav_menu"
+        app:itemMaxLines="2"
         app:itemTextColor="@color/black"
         android:background="@color/white"
         app:headerLayout="@layout/nav_header"

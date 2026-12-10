@@ -22,7 +22,7 @@ class AdapterCustomFieldNechet(listMain: ArrayList<ListItemCustomFieldNechet>, l
 
         @SuppressLint("UseKtx")
         fun setData(item: ListItemCustomFieldNechet) = with(binding){
-            // Codex: используем цифровой формат маршрутных отметок.
+            // # Кодекс: используем цифровой формат маршрутных отметок.
             kmStartItemCustomFieldNechet.text = String.format(Locale.ROOT, "%d", item.startNechetCustom)
             pkStartItemCustomFieldNechet.text = String.format(Locale.ROOT, "%d", item.picketStartNechetCustom)
             tvCustomFieldNechet.text = item.fieldNechetCustom

@@ -64,7 +64,7 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
         binding = ActivityMainBinding.inflate(layoutInflater)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(binding.root)
-        // Codex: системные панели и вырезы учитываем один раз для всего контейнера.
+        // # Кодекс: системные панели и вырезы учитываем один раз для всего контейнера.
         ViewGroupCompat.installCompatInsetsDispatch(binding.drawerLayout)
         ViewCompat.setOnApplyWindowInsetsListener(binding.mainContent) { content, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -101,7 +101,7 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
         prepareStartup()
     }
 
-    // Codex: блокируем управление до завершения подготовки, а при ошибке разрешаем повторить.
+    // # Кодекс: блокируем управление до завершения подготовки, а при ошибке разрешаем повторить.
     private fun prepareStartup() {
         if (isStartupReady || startupJob?.isActive == true) return
         binding.startupProgress.isVisible = true
@@ -127,7 +127,7 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
                 )
                 binding.startupDiagnostic.isVisible = true
                 binding.startupRetry.isVisible = true
-                // Codex: сбой предварительного открытия базы не запирает пользователя на экране подготовки.
+                // # Кодекс: сбой предварительного открытия базы не запирает пользователя на экране подготовки.
                 binding.startupContinue.isVisible = true
                 return@launch
             }
@@ -140,7 +140,7 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
         if (isStartupReady) return
         binding.startupContinue.isEnabled = false
         if (supportFragmentManager.findFragmentById(R.id.frame_layout) == null) {
-            // Codex: открываем первый экран один раз и снимаем блокировку после его подключения.
+            // # Кодекс: открываем первый экран один раз и снимаем блокировку после его подключения.
             supportFragmentManager.commit {
                 replace(R.id.frame_layout, HomeFragment.newInstance())
                 runOnCommit { showPreparedScreen() }

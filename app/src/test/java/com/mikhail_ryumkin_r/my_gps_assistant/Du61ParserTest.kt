@@ -12,7 +12,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Codex: проверяем варианты отметок, направления, границы выборки и полноту таблицы.
+// # Кодекс: проверяем варианты отметок, направления, границы выборки и полноту таблицы.
 class Du61ParserTest {
     @Test
     fun parsesFullShortAndSinglePickets() {
@@ -56,7 +56,7 @@ class Du61ParserTest {
         assertEquals(Du61Point(6917, 6), odd.matches[1].limit.start)
     }
 
-    // Codex: проверяем ввод границ и порядок точек при движении по нечётному пути.
+    // # Кодекс: проверяем ввод границ и порядок точек при движении по нечётному пути.
     @Test
     fun oddKilometerFilterAndLimitsFollowDirectionOfTravel() {
         val direction = Du61Direction.ODD
@@ -115,7 +115,7 @@ class Du61ParserTest {
         assertThrows(IllegalArgumentException::class.java) { Du61Parser.readRows(listOf(body + footer(3))) }
     }
 
-    // Codex: проверяем числовую скорость из графы сигнала для обоих направлений и текстовую отметку УСТ.
+    // # Кодекс: проверяем числовую скорость из графы сигнала для обоих направлений и текстовую отметку УСТ.
     @Test
     fun selectsSignalColumnSpeedUsingTrackAndKilometerFilters() {
         val rows = listOf(
@@ -140,7 +140,7 @@ class Du61ParserTest {
         assertEquals(Du61Limit(Du61Point(6942, 7), Du61Point(6941, 10), 55), odd.matches.single().limit)
     }
 
-    // Codex: числовая скорость из графы сигнала участвует в импорте даже без готового озвучивания.
+    // # Кодекс: числовая скорость из графы сигнала участвует в импорте даже без готового озвучивания.
     @Test
     fun keepsOneSignalWarningWhenBothColumnsHaveTheSameSpeed() {
         val row = Du61Row(1, "6942ПК1 ПТ.2", "30", "30")
@@ -149,7 +149,7 @@ class Du61ParserTest {
         assertTrue(selected.matches.single().speedFromSignalColumn)
     }
 
-    // Codex: учитываем порядок строк PDF, включая отметки без скорости.
+    // # Кодекс: учитываем порядок строк PDF, включая отметки без скорости.
     @Test
     fun detectsDirectionFromFirstDistinctKilometers() {
         val rows = listOf(

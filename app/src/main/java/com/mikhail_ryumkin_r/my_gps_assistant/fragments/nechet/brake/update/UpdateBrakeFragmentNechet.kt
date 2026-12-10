@@ -44,7 +44,7 @@ class UpdateBrakeFragmentNechet : Fragment() {
     ): View {
         binding = FragmentUpdateBrakeNechetBinding.inflate(inflater, container, false)
 
-        // Codex: используем цифровой формат маршрутных отметок.
+        // # Кодекс: используем цифровой формат маршрутных отметок.
         binding.edUpdateStartBrakeNechet.setText(String.format(Locale.ROOT, "%d", args.itemBrakeNechet.startNechet))
         binding.edUpdatePkStartBrakeNechet.setText(String.format(Locale.ROOT, "%d", args.itemBrakeNechet.picketStartNechet))
         binding.editBrakeNechetUpdate.setText(args.itemBrakeNechet.fieldNechetCustom)

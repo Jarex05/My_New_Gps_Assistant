@@ -24,7 +24,8 @@
         tools:layout="@layout/fragment_add_redacktor_chet" >
         <action
             android:id="@+id/action_addRedacktorFragmentChet_to_listRedacktorFragmentChet"
-            app:destination="@id/listRedacktorFragmentChet" />
+            app:destination="@id/listRedacktorFragmentChet"
+            app:popUpTo="@id/my_nav_redacktor_chet" />
     </fragment>
     <fragment
         android:id="@+id/updateRedacktorFragmentChet"
@@ -33,7 +34,8 @@
         tools:layout="@layout/fragment_update_redacktor_chet" >
         <action
             android:id="@+id/action_updateRedacktorFragmentChet_to_listRedacktorFragmentChet"
-            app:destination="@id/listRedacktorFragmentChet" />
+            app:destination="@id/listRedacktorFragmentChet"
+            app:popUpTo="@id/my_nav_redacktor_chet" />
         <argument
             android:name="item_redacktor_chet"
             app:argType="com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.ListItemRedacktorChet" />

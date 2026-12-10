@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 
-// Codex: воспроизводим дрожание, трогание и потерю сигнала без оборудования GPS.
+// # Кодекс: воспроизводим дрожание, трогание и потерю сигнала без оборудования GPS.
 class RecordingGpsFilterTest {
     @Test
     fun stationaryDriftDoesNotAddDistanceOrPoints() {

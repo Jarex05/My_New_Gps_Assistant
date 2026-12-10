@@ -1,8 +1,15 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.location.locationService
 
-internal data class AdvanceSpeechParts(val speed: String, val section: String)
+internal data class AdvanceSpeechParts(
+    val speed: String,
+    val section: String,
+    val joinLocation: Boolean = false
+) {
+    fun openingWithLocation(): String =
+        "${speed.removeSuffix(".")} ${section.replaceFirstChar { it.lowercaseChar() }}"
+}
 
-// Codex: берём границы и скорость из одной записи ограничения.
+// # Кодекс: берём границы и скорость из одной записи ограничения.
 internal data class AdvanceLimitation(
     val speed: Int,
     val startKm: Int,
@@ -24,28 +31,28 @@ internal data class AdvanceLimitation(
         return if (oddDirection) position - start else start - position
     }
 
-    // Codex: отделяем скорость от места действия, чтобы сервис выдержал слышимую паузу.
+    // # Кодекс: отделяем скорость от места действия, чтобы сервис выдержал слышимую паузу.
     fun speechParts(
         previous: AdvanceLimitation? = null,
         startsSharedPoint: Boolean = false,
         continuationIndex: Int = 0
     ): AdvanceSpeechParts {
-        // Codex: считаем все пикеты участка, включая начальный и конечный, в обоих направлениях.
+        // # Кодекс: считаем все пикеты участка, включая начальный и конечный, в обоих направлениях.
         val length = (kotlin.math.abs(endIndex - startIndex) + 1) * 100
-        // Codex: голос Богдана получает скорость целиком словами.
+        // # Кодекс: голос Богдана получает скорость целиком словами.
         val speedText = RussianLimitationWords.measure(speed, "километр", "километра", "километров") + " в час"
         val distanceText = RussianLimitationWords.distance(length)
         val duration = "Протяжённостью $distanceText."
         val last = previous?.takeIf { it.oddDirection == oddDirection }
         val picket = RussianLimitationWords.ordinal(startPicket)
         if (last?.startKm == startKm) {
-            // После первой связки чередуем остальные формы без повторного «также».
+            // # Кодекс: После первой связки чередуем остальные формы без повторного «также».
             val variant = if (continuationIndex <= 0) 0 else 1 + (continuationIndex - 1) % 6
             return sameKilometerSpeech(last.startPicket == startPicket, variant, picket, speedText, distanceText)
         }
         val directionStep = if (oddDirection) -1 else 1
-        val kilometer = RussianLimitationWords.ordinal(startKm)
-        // Codex: при переходе на соседний километр первым делом называем его номер и пикет.
+        val kilometer = RussianLimitationWords.kilometerOrdinal(startKm)
+        // # Кодекс: при переходе на соседний километр первым делом называем его номер и пикет.
         if (last != null && startKm == last.startKm + directionStep) {
             return AdvanceSpeechParts(
                 speed = "А на следующем, $kilometer километре на $picket пикете " +
@@ -57,12 +64,14 @@ internal data class AdvanceLimitation(
         if (startsSharedPoint) {
             return AdvanceSpeechParts(
                 speed = opening,
-                section = "На $kilometer километре на $picket пикете ограничение действует $distanceText."
+                section = "На $kilometer километре на $picket пикете ограничение действует $distanceText.",
+                joinLocation = true
             )
         }
         return AdvanceSpeechParts(
             speed = opening,
-            section = "На $kilometer километре на $picket пикете. $duration"
+            section = "На $kilometer километре на $picket пикете. $duration",
+            joinLocation = true
         )
     }
 
@@ -108,7 +117,7 @@ internal data class AdvanceLimitation(
     }
 }
 
-// Codex: в составном порядковом числительном склоняем только последнюю часть.
+// # Кодекс: в составном порядковом числительном склоняем только последнюю часть.
 private object RussianLimitationWords {
     private val units = listOf("", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять",
         "десять", "одиннадцать", "двенадцать", "тринадцать", "четырнадцать", "пятнадцать",
@@ -150,6 +159,13 @@ private object RussianLimitationWords {
             tail % 10 == 0 -> joinWords(cardinal(number - tail), ordinalTens[tail / 10])
             else -> joinWords(cardinal(number - tail % 10), ordinalUnits[tail % 10])
         }
+    }
+
+    // # Кодекс: при названных сотнях произносим разряд тысяч отдельно, как в путевом номере.
+    fun kilometerOrdinal(number: Int): String {
+        val remainder = number % 1000
+        if (number < 1000 || remainder < 100) return ordinal(number)
+        return joinWords(units[number / 1000], ordinal(remainder))
     }
 
     fun measure(number: Int, one: String, few: String, many: String): String {

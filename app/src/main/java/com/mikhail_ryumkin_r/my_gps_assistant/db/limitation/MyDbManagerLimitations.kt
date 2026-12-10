@@ -161,7 +161,7 @@ class MyDbManagerLimitations(context: Context) {
 
 
 
-    // Codex: добавляем выбранные ограничения одной транзакцией и пропускаем точные повторы.
+    // # Кодекс: добавляем выбранные ограничения одной транзакцией и пропускаем точные повторы.
     internal suspend fun insertDu61(direction: Du61Direction, limits: List<Du61Limit>): Int =
         withContext(Dispatchers.IO) {
             val table = if (direction == Du61Direction.EVEN) du61EvenTable else du61OddTable
@@ -196,7 +196,7 @@ class MyDbManagerLimitations(context: Context) {
             }
         }
 
-    // Codex: удаляем импортированные предупреждения только из таблицы выбранного направления.
+    // # Кодекс: удаляем импортированные предупреждения только из таблицы выбранного направления.
     internal suspend fun deleteDu61(direction: Du61Direction): Int = withContext(Dispatchers.IO) {
         val table = if (direction == Du61Direction.EVEN) du61EvenTable else du61OddTable
         writeDu61 {

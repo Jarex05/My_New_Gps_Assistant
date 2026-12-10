@@ -11,7 +11,7 @@ class ListItemLimitationsNechet(): Parcelable {
     var picketFinishNechet: Int = 0
     var speedNechet: Int = 0
     var switchNechetAdd: Int = 0
-    // Codex: признак источника используется для подписи в списке.
+    // # Кодекс: признак источника используется для подписи в списке.
     var importSource: String? = null
 
     constructor(parcel: Parcel) : this() {
