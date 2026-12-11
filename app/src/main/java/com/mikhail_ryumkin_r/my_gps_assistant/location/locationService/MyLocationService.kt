@@ -46,6 +46,9 @@ import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograp
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModel
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.RoutePosition
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFilePoint
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.trainRouteDisplay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -200,7 +203,7 @@ class MyLocationService : LifecycleService() {
     private var routeLoadJob: Job? = null
     // # Кодекс: При смене маршрута отбрасываем незавершённый расчёт.
     private var routeRevision = 0L
-    private var distanceKmList = emptyList<RoutePoint>()
+    private var distanceKmList = emptyList<TrackFilePoint>()
     private var longTrack: LongTrack? = null
     private var longTrackSelected = false
     private var longRouteReference: String? = null
@@ -342,7 +345,7 @@ class MyLocationService : LifecycleService() {
                 } else {
                     withContext(Dispatchers.Default) {
                         val points = parseRoute(track.orEmpty())
-                        LoadedRoute(null, null, points, points.mapTo(ArrayList(points.size)) { GeoPoint(it.lat, it.lon) })
+                    LoadedRoute(null, null, points, points.mapTo(ArrayList(points.size)) { GeoPoint(it.latitude, it.longitude) })
                     }
                 }
             } catch (e: CancellationException) {
@@ -362,12 +365,12 @@ class MyLocationService : LifecycleService() {
     private data class LoadedRoute(
         val indexed: LongTrack?,
         val reference: String?,
-        val points: List<RoutePoint>,
+        val points: List<TrackFilePoint>,
         val preview: ArrayList<GeoPoint>,
     )
 
     // # Кодекс: Проверяем координаты сохранённого маршрута перед расчётом позиции.
-    private fun parseRoute(track: String): List<RoutePoint> =
+    private fun parseRoute(track: String): List<TrackFilePoint> =
         track.splitToSequence('/').filter { it.isNotBlank() }.map { point ->
             val fields = point.split(',')
             require(fields.size == 3)
@@ -376,22 +379,32 @@ class MyLocationService : LifecycleService() {
             val lon = lonText.toDouble()
             val distance = distanceText.toFloat()
             require(lat in -90.0..90.0 && lon in -180.0..180.0 && distance.isFinite())
-            RoutePoint(lat, lon, distance)
+            TrackFilePoint(lat, lon, distance.toDouble())
         }.toList()
 
-    private data class RoutePoint(val lat: Double, val lon: Double, val distKm: Float)
-
-    private fun nearestOrdinaryTrackDistance(distanceTo: (Double, Double) -> Float): Float? {
+    private fun matchOrdinaryTrack(
+        location: Location,
+        distanceTo: (Double, Double) -> Float,
+        oddDirection: Boolean,
+        trainLengthMeters: Float,
+    ): RoutePosition? {
         var best = 2000f
-        var result: Float? = null
-        for (point in distanceKmList) {
-            val metersAway = distanceTo(point.lat, point.lon)
+        var index = -1
+        distanceKmList.forEachIndexed { candidate, point ->
+            val metersAway = distanceTo(point.latitude, point.longitude)
             if (metersAway < best) {
                 best = metersAway
-                result = point.distKm
+                index = candidate
             }
         }
-        return result
+        if (index < 0) return null
+        return RoutePosition(
+            distanceKmList[index].distance.toFloat(),
+            trainRouteDisplay(
+                distanceKmList.size, distanceKmList::get, index, location.latitude, location.longitude,
+                oddDirection, trainLengthMeters,
+            ),
+        )
     }
 
     data class ListCustomField(val km: Int,
@@ -874,6 +887,8 @@ class MyLocationService : LifecycleService() {
             if (routeLoadJob?.isActive != true && receivedFirstFix) {
                 val oddDirection = SharedPref.getValue(baseContext) != 0
                 activeLimitations.selectDirection(oddDirection)
+                var trainGeometry = emptyList<GeoPoint>()
+                var trainForwardBearing: Float? = null
                 if (currentLocation.speed > 0.4 || isDebag){
                     // # Кодекс: Дожидаемся чтения базы перед расчётом предупреждений для текущей точки.
                     val revisionAtStart = routeRevision
@@ -896,12 +911,14 @@ class MyLocationService : LifecycleService() {
                         mLoc.distanceTo(pointLoc)
                     }
                     val indexed = longTrack
-                    val matchedDistance = if (indexed == null) {
-                        nearestOrdinaryTrackDistance(distanceTo)
+                    // # Кодекс: рисуем длину состава без 50-метрового запаса для предупреждений.
+                    val trainLength = (SharedPref.getValueUsl(baseContext).toFloatOrNull() ?: 0f) * 14
+                    val match = if (indexed == null) {
+                        matchOrdinaryTrack(currentLocation, distanceTo, oddDirection, trainLength)
                     } else {
                         try {
                             withContext(Dispatchers.IO) {
-                                indexed.nearestDistance(mLoc.latitude, mLoc.longitude, distanceTo)
+                                indexed.matchPosition(mLoc.latitude, mLoc.longitude, distanceTo, oddDirection, trainLength)
                             }
                         } catch (e: IOException) {
                             Log.e("MyLocationService", "Could not read long route", e)
@@ -909,11 +926,13 @@ class MyLocationService : LifecycleService() {
                         }
                     }
                     if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
-                    val matchedRoute = matchedDistance != null
+                    val matchedRoute = match != null
                     hasAdvanceRoutePosition = matchedRoute
                     if (longTrackSelected && !matchedRoute) continue
-                    if (matchedDistance != null) {
-                        distance = matchedDistance
+                    if (match != null) {
+                        distance = match.distance
+                        trainGeometry = match.train.points.map { GeoPoint(it.latitude, it.longitude) }
+                        trainForwardBearing = match.train.forwardBearing
                         Log.d("MyLog", "distance: $distance")
                     }
                     val useDetailedAdvance = matchedRoute && detailedAdvanceEnabled
@@ -2382,6 +2401,10 @@ class MyLocationService : LifecycleService() {
                     tvKmPkList,
                     navigationSessionId,
                     longRouteReference,
+                    trainGeometry = trainGeometry,
+                    trainFixNanos = currentLocation.elapsedRealtimeNanos,
+                    trainForwardBearing = trainForwardBearing,
+                    routeId = requestedRouteId,
                 )
                 Log.d("MyLog156", "Сервис отправляет размер списка: ${activeLimitationsSnapshot.size}")
                 sendLocData(locModel)

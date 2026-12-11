@@ -22,13 +22,22 @@ internal class LongTrack private constructor(
         latitude: Double,
         longitude: Double,
         distanceTo: (Double, Double) -> Float,
-    ): Float? {
+    ): Float? = matchPosition(latitude, longitude, distanceTo, false, 0f)?.distance
+
+    fun matchPosition(
+        latitude: Double,
+        longitude: Double,
+        distanceTo: (Double, Double) -> Float,
+        oddDirection: Boolean,
+        trainLengthMeters: Float,
+    ): RoutePosition? {
         // # Кодекс: Берём границы с запасом, чтобы искать точки в том же радиусе 2 км, что и у обычных маршрутов.
         val latitudeRadius = 0.02
         val extremeLatitude = (abs(latitude) + latitudeRadius).coerceAtMost(90.0)
         val longitudeRadius = (latitudeRadius / cos(Math.toRadians(extremeLatitude))).coerceAtMost(180.0)
         var best = 2000f
-        var distance: Float? = null
+        var distance = 0f
+        var nearestIndex = -1
         RandomAccessFile(file, "r").use { input ->
             val bytes = ByteArray(BLOCK_POINTS * POINT_BYTES)
             blocks.forEachIndexed { index, bounds ->
@@ -37,7 +46,7 @@ internal class LongTrack private constructor(
                 input.seek(offset(index.toLong() * BLOCK_POINTS))
                 input.readFully(bytes, 0, count * POINT_BYTES)
                 val buffer = ByteBuffer.wrap(bytes)
-                repeat(count) {
+                repeat(count) { pointInBlock ->
                     val lat = buffer.double
                     val lon = buffer.double
                     val meter = buffer.double
@@ -45,11 +54,29 @@ internal class LongTrack private constructor(
                     if (metersAway < best) {
                         best = metersAway
                         distance = meter.toFloat()
+                        nearestIndex = index * BLOCK_POINTS + pointInBlock
                     }
                 }
             }
+            if (nearestIndex < 0) return null
+            // # Кодекс: читаем только блоки вокруг состава, не раскрывая весь файл маршрута.
+            var loadedBlock = -1
+            val pointAt: (Int) -> TrackFilePoint = { index ->
+                val block = index / BLOCK_POINTS
+                if (block != loadedBlock) {
+                    val start = block * BLOCK_POINTS
+                    input.seek(offset(start.toLong()))
+                    input.readFully(bytes, 0, minOf(BLOCK_POINTS, pointCount - start) * POINT_BYTES)
+                    loadedBlock = block
+                }
+                val point = ByteBuffer.wrap(bytes, (index % BLOCK_POINTS) * POINT_BYTES, POINT_BYTES)
+                TrackFilePoint(point.double, point.double, point.double)
+            }
+            return RoutePosition(
+                distance,
+                trainRouteDisplay(pointCount, pointAt, nearestIndex, latitude, longitude, oddDirection, trainLengthMeters),
+            )
         }
-        return distance
     }
 
     fun mapLines(

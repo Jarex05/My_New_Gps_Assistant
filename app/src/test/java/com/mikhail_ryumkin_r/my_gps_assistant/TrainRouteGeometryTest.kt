@@ -1,0 +1,80 @@
+package com.mikhail_ryumkin_r.my_gps_assistant
+
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFilePoint
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.routeGeometryDistance
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.trainRouteDisplay
+import java.io.StringReader
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class TrainRouteGeometryTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val route = listOf(
+        TrackFilePoint(0.0, 0.0, 200.0),
+        TrackFilePoint(0.0, 0.001, 300.0),
+        TrackFilePoint(0.001, 0.001, 400.0),
+        TrackFilePoint(0.001, 0.002, 500.0),
+    )
+
+    @Test
+    fun followsTheBendInBothDirectionsWithEitherFileOrder() {
+        for (points in listOf(route, route.reversed())) {
+            val near = points.indexOf(route[2])
+            val even = trainRouteDisplay(points.size, points::get, near, 0.0008, 0.001, false, 130f).points
+            assertEquals(0.0008, even.first().latitude, 1e-10)
+            assertEquals(route[1], even[1])
+            assertEquals(130.0, lengthOf(even), 0.1)
+            val odd = trainRouteDisplay(points.size, points::get, near, 0.0008, 0.001, true, 150f).points
+            assertEquals(route[2], odd[1])
+            assertEquals(route.last(), odd.last())
+        }
+    }
+
+    @Test
+    fun stopsAtTheRecordedRouteBoundaryAndHidesZeroLength() {
+        val clipped = trainRouteDisplay(route.size, route::get, 1, 0.0, 0.001, false, 1500f).points
+        assertEquals(route.first(), clipped.last())
+        assertTrue(trainRouteDisplay(route.size, route::get, 1, 0.0, 0.001, false, 0f).points.isEmpty())
+    }
+
+    @Test
+    fun cursorFacesTheNextSegmentAtASharpBendEvenWithoutATail() {
+        for (points in listOf(route, route.reversed())) {
+            val bend = points.indexOf(route[2])
+            val even = trainRouteDisplay(points.size, points::get, bend, 0.001, 0.001, false, 0f)
+            val odd = trainRouteDisplay(points.size, points::get, bend, 0.001, 0.001, true, 0f)
+            assertEquals(90f, even.forwardBearing!!, 0.01f)
+            assertEquals(180f, odd.forwardBearing!!, 0.01f)
+        }
+    }
+
+    @Test
+    fun cursorKeepsFacingForwardAtTheEndOfTrack() {
+        val even = trainRouteDisplay(route.size, route::get, route.lastIndex, 0.001, 0.002, false, 50f)
+        val odd = trainRouteDisplay(route.size, route::get, 0, 0.0, 0.0, true, 50f)
+        assertEquals(90f, even.forwardBearing!!, 0.01f)
+        assertEquals(270f, odd.forwardBearing!!, 0.01f)
+    }
+
+    @Test
+    fun extractsTailAcrossIndexedBlocksWithoutChangingMatchedMileage() {
+        val input = "gps_tracker#Путь#4#" +
+            "0,0,500/".repeat(1023) + "0,0.001,700/0.001,0.001,900/0.002,0.001,1100/"
+        val track = LongTrack.import(folder.root, StringReader(input)) {}
+        val indexed = LongTrack.read(checkNotNull(LongTrack.fileFor(folder.root, track.geoPoints)))
+        val gps = TrackFilePoint(0.001, 0.001, 0.0)
+        val nearest = indexed.matchPosition(gps.latitude, gps.longitude, { lat, lon ->
+            routeGeometryDistance(gps, TrackFilePoint(lat, lon, 0.0)).toFloat()
+        }, false, 150f)!!
+        assertEquals(900f, nearest.distance, 0f)
+        assertEquals(700.0, nearest.train.points[1].distance, 0.0)
+        assertEquals(150.0, lengthOf(nearest.train.points), 0.1)
+    }
+
+    private fun lengthOf(points: List<TrackFilePoint>) =
+        points.zipWithNext().sumOf { (a, b) -> routeGeometryDistance(a, b) }
+}

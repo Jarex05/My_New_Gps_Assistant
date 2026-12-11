@@ -14,4 +14,8 @@ data class LocationModel(
     val tvKmPkList: String = "",
     val navigationSessionId: Long,
     val longRouteReference: String? = null,
+    val trainGeometry: List<GeoPoint> = emptyList(),
+    val trainFixNanos: Long = 0L,
+    val trainForwardBearing: Float? = null,
+    val routeId: Int? = null,
 ) : Serializable

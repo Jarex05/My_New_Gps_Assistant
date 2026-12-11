@@ -37,7 +37,7 @@ internal class NavigationGpsWatchdog(startedAtNanos: Long) {
     }
 
     companion object {
-        private const val TIMEOUT_NANOS = 15_000_000_000L
+        const val TIMEOUT_NANOS = 15_000_000_000L
 
         fun isFresh(fixNanos: Long, now: Long): Boolean =
             fixNanos > 0 && fixNanos <= now && now - fixNanos < TIMEOUT_NANOS

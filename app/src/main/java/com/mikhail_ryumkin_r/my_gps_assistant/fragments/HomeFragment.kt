@@ -8,10 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.Canvas
+import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.LayoutInflater
@@ -27,8 +32,10 @@ import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.activityViewModels
@@ -40,6 +47,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentHomeBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModel
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MyLocationService
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.NavigationGpsWatchdog
 import com.mikhail_ryumkin_r.my_gps_assistant.mainViewModels.MainViewModel
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.DialogManager
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
@@ -61,6 +69,7 @@ import org.osmdroid.events.MapListener
 import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.Projection
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
@@ -70,6 +79,8 @@ import kotlin.text.toDouble
 @Suppress("DEPRECATION")
 class HomeFragment : Fragment() {
     private var routeOverlays = emptyList<Polyline>()
+    private var trainOverlay: Polyline? = null
+    private var trainExpiryJob: Job? = null
     private var isServiceRunning = false
     private lateinit var pLauncher: ActivityResultLauncher<Array<String>>
     // # Кодекс: у каждой строки ограничения собственный индикатор проезда.
@@ -114,6 +125,7 @@ class HomeFragment : Fragment() {
         // # Кодекс: принимаем события GPS только пока существует экран.
         LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(receiver)
         binding.map.removeMapListener(routeMapListener)
+        clearTrainOverlay()
         routeRenderJob?.cancel()
         routeRenderJob = null
         binding.map.overlays.removeAll(routeOverlays.toSet())
@@ -159,6 +171,7 @@ class HomeFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        reserveZoomControlsSpace()
         binding.map.addMapListener(routeMapListener)
         binding.map.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> renderLongRoute() }
         setOnClicks()
@@ -170,6 +183,7 @@ class HomeFragment : Fragment() {
         locationUpdate()
         // # Кодекс: Передаём вновь выбранный маршрут работающему сервису.
         model.currentTrack.observe(viewLifecycleOwner) { track ->
+            clearTrainOverlay()
             if (LongTrack.fileFor(requireContext().filesDir, track.geoPoints) != null) {
                 updatePolyline(arrayListOf(), track.geoPoints)
             } else if (longRouteReference != null) {
@@ -191,6 +205,16 @@ class HomeFragment : Fragment() {
         }
 
         switchMain()
+    }
+
+    private fun reserveZoomControlsSpace() {
+        val icon = ContextCompat.getDrawable(requireContext(), org.osmdroid.library.R.drawable.sharp_add_black_36)
+            as? BitmapDrawable ?: return
+        // # Кодекс: у кнопок osmdroid нижний отступ равен половине высоты значка.
+        val controlsHeight = kotlin.math.ceil(icon.bitmap.width * 1.5).toInt()
+        binding.activeLimitations.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            bottomMargin = controlsHeight
+        }
     }
 
     private fun checkAndRequestBackgroundPermission() {
@@ -306,6 +330,8 @@ class HomeFragment : Fragment() {
             tvKmPk.text = kmPk
             tvSpeed.text = speed
             updatePolyline(it.geoPointsTrack, it.longRouteReference)
+            updateTrainOverlay(it)
+            map.invalidate()
 
             activeLimitations.isVisible = it.listOgrFakt.isNotEmpty()
             tvNoLimitations.isVisible = it.listOgrFakt.isEmpty()
@@ -316,6 +342,7 @@ class HomeFragment : Fragment() {
     private fun resetUiOnStop() = with(binding) {
         // # Кодекс: сбрасываем сохранённые данные экрана сразу при остановке.
         model.locationUpdates.value = null
+        clearTrainOverlay()
         tvDistance.text = null
         tvKmPk.text = null
         tvSpeed.text = null
@@ -482,7 +509,24 @@ class HomeFragment : Fragment() {
             mLocOverlay.disableMyLocation()
             map.overlays.remove(mLocOverlay)
         }
-        mLocOverlay = MyLocationNewOverlay(mLocProvider, map)
+        mLocOverlay = object : MyLocationNewOverlay(mLocProvider, map) {
+            override fun drawMyLocation(canvas: Canvas, projection: Projection, lastFix: Location) {
+                val track = model.currentTrack.value
+                if (!isServiceRunning || track == null) {
+                    super.drawMyLocation(canvas, projection, lastFix)
+                    return
+                }
+                val navigation = model.locationUpdates.value
+                val bearing = navigation?.takeIf {
+                    it.routeId == track.id && MyLocationService.isCurrentNavigationUpdate(it) &&
+                        NavigationGpsWatchdog.isFresh(it.trainFixNanos, SystemClock.elapsedRealtimeNanos())
+                }?.trainForwardBearing
+                val cursorFix = Location(lastFix)
+                // # Кодекс: сохраняем GPS-координаты курсора, а поворот берём с линии пути.
+                if (bearing == null) cursorFix.removeBearing() else cursorFix.bearing = bearing
+                super.drawMyLocation(canvas, projection, cursorFix)
+            }
+        }
         mLocOverlay.enableMyLocation()
         mLocOverlay.enableFollowLocation()
         map.overlays.add(mLocOverlay)
@@ -549,7 +593,51 @@ class HomeFragment : Fragment() {
         map.overlays.removeAll(routeOverlays.toSet())
         routeOverlays = lines.map { points -> Polyline(map).apply { setPoints(points) } }
         map.overlays.addAll(0, routeOverlays)
+        trainOverlay?.let(::styleTrainOverlay)
         map.invalidate()
+    }
+
+    private fun updateTrainOverlay(location: LocationModel) {
+        val now = SystemClock.elapsedRealtimeNanos()
+        if (location.trainGeometry.size < 2 || !NavigationGpsWatchdog.isFresh(location.trainFixNanos, now)) {
+            clearTrainOverlay()
+            return
+        }
+        val map = binding.map
+        val overlay = trainOverlay ?: Polyline(map).also { line ->
+            trainOverlay = line
+            styleTrainOverlay(line)
+            // # Кодекс: состав поверх маршрута, значок местоположения поверх состава.
+            map.overlays.add(routeOverlays.size, line)
+        }
+        overlay.setPoints(location.trainGeometry)
+        map.invalidate()
+        trainExpiryJob?.cancel()
+        val untilExpiry = NavigationGpsWatchdog.TIMEOUT_NANOS - (now - location.trainFixNanos)
+        trainExpiryJob = viewLifecycleOwner.lifecycleScope.launch {
+            delay((untilExpiry + 999_999L) / 1_000_000L)
+            clearTrainOverlay()
+        }
+    }
+
+    private fun styleTrainOverlay(line: Polyline) {
+        val routePaint = routeOverlays.firstOrNull()?.outlinePaint
+        val routeColor = ColorUtils.setAlphaComponent(routePaint?.color ?: Color.BLACK, 255)
+        val orange = Color.rgb(255, 145, 0)
+        val purple = Color.rgb(88, 30, 132)
+        val cyan = Color.rgb(0, 213, 230)
+        line.outlinePaint.color = if (ColorUtils.calculateContrast(orange, routeColor) >= 4.5) orange
+            else listOf(purple, cyan).maxBy { ColorUtils.calculateContrast(it, routeColor) }
+        line.outlinePaint.strokeWidth = (routePaint?.strokeWidth ?: 10f) + 2f
+    }
+
+    private fun clearTrainOverlay() {
+        trainExpiryJob?.cancel()
+        trainExpiryJob = null
+        val line = trainOverlay ?: return
+        trainOverlay = null
+        binding.map.overlays.remove(line)
+        binding.map.invalidate()
     }
 
     companion object {
