@@ -46,9 +46,6 @@ import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograp
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModel
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
-import com.mikhail_ryumkin_r.my_gps_assistant.utils.RoutePosition
-import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFilePoint
-import com.mikhail_ryumkin_r.my_gps_assistant.utils.trainRouteDisplay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,10 +77,9 @@ import kotlin.time.Duration.Companion.seconds
 @Suppress("DEPRECATION")
 class MyLocationService : LifecycleService() {
     private var isOgranichenie: Int = 0
-    private val speedWarningState = SpeedWarningState()
     private var speedLimit = true
-    // # Кодекс: отслеживаем поставленные в очередь звуки на текущем пикете.
-    private val routeApproachAnnouncements = RouteApproachAnnouncements()
+    // # Кодекс: запрос на озвучивание действует только при обработке одной точки GPS.
+    private var brakeAnnouncementRequested = false
     // # Кодекс: импорт и озвучивание используют один набор поддерживаемых скоростей.
     private val allowedSpeeds = MyDbNameClass.ANNOUNCED_LIMITATION_SPEEDS
 
@@ -108,9 +104,8 @@ class MyLocationService : LifecycleService() {
     //**********************************************
 
     val customField700 = mutableListOf<Int>()
-    // # Кодекс: старые блоки больше не планируют торможение за 500 м.
-    private val brake500 = emptyList<Int>()
-    private val pantograph800 = emptyList<Int>()
+    val brake500 = mutableListOf<Int>()
+    val pantograph800 = mutableListOf<Int>()
 
     val myOgranichenie = mutableListOf<Int>()
     val myPrev400 = mutableListOf<Int>()
@@ -122,8 +117,8 @@ class MyLocationService : LifecycleService() {
     var mySpeed = mutableListOf<Int>()
     val myLimitation = mutableListOf<Int>()
     var myLimitationSorted = mutableListOf<Int>()
-    private val myPantograph = emptyList<Int>()
-    private val myBrake = emptyList<Int>()
+    val myPantograph = mutableListOf<Int>()
+    val myBrake = mutableListOf<Int>()
 
     //**********************************************
 
@@ -140,6 +135,15 @@ class MyLocationService : LifecycleService() {
 
     //**********************************************
 
+    private var isOgr15 = true
+    private var isOgr25 = true
+    private var isOgr40 = true
+    private var isOgr50 = true
+    private var isOgr55 = true
+    private var isOgr60 = true
+    private var isOgr65 = true
+    private var isOgr70 = true
+    private var isOgr75 = true
 
     private var usl = 0.0F
     private var uslChet = usl
@@ -183,7 +187,15 @@ class MyLocationService : LifecycleService() {
     private var faktEndKmNechet: Int = 0
     private var piketEndKmNechet: Int = 0
 
+    private var titleStartPantographChet: Int = 0
+    private var piketStartPantographChet: Int = 0
+    private var faktNachKmPantographChet: Int = 0
+    private var piketNachKmPantographChet: Int = 0
 
+    private var titleStartPantographNechet: Int = 0
+    private var piketStartPantographNechet: Int = 0
+    private var faktNachKmPantographNechet: Int = 0
+    private var piketNachKmPantographNechet: Int = 0
 
 
 
@@ -203,7 +215,7 @@ class MyLocationService : LifecycleService() {
     private var routeLoadJob: Job? = null
     // # Кодекс: При смене маршрута отбрасываем незавершённый расчёт.
     private var routeRevision = 0L
-    private var distanceKmList = emptyList<TrackFilePoint>()
+    private var distanceKmList = emptyList<RoutePoint>()
     private var longTrack: LongTrack? = null
     private var longTrackSelected = false
     private var longRouteReference: String? = null
@@ -211,7 +223,7 @@ class MyLocationService : LifecycleService() {
     private var geoPointsTrack = arrayListOf<GeoPoint>()
     // # Кодекс: Состояние позиции и ограничений меняется внутри обработчика GPS.
     private val navigationSessionId = SystemClock.elapsedRealtimeNanos()
-    private val activeLimitations = ActiveLimitations()
+    private var activeLimitations = emptyList<ListOgrFakt1>()
     private val locationUpdates = Channel<Location>(Channel.UNLIMITED)
     private var locationUpdateJob: Job? = null
 
@@ -318,9 +330,7 @@ class MyLocationService : LifecycleService() {
         if (routeId == requestedRouteId) return
         requestedRouteId = routeId
         routeRevision++
-        activeLimitations.clear()
         announcedAdvance.clear()
-        routeApproachAnnouncements.reset()
         hasAdvanceRoutePosition = false
         clearAdvanceAndTailSounds()
         routeLoadJob?.cancel()
@@ -345,7 +355,7 @@ class MyLocationService : LifecycleService() {
                 } else {
                     withContext(Dispatchers.Default) {
                         val points = parseRoute(track.orEmpty())
-                    LoadedRoute(null, null, points, points.mapTo(ArrayList(points.size)) { GeoPoint(it.latitude, it.longitude) })
+                        LoadedRoute(null, null, points, points.mapTo(ArrayList(points.size)) { GeoPoint(it.lat, it.lon) })
                     }
                 }
             } catch (e: CancellationException) {
@@ -365,12 +375,12 @@ class MyLocationService : LifecycleService() {
     private data class LoadedRoute(
         val indexed: LongTrack?,
         val reference: String?,
-        val points: List<TrackFilePoint>,
+        val points: List<RoutePoint>,
         val preview: ArrayList<GeoPoint>,
     )
 
     // # Кодекс: Проверяем координаты сохранённого маршрута перед расчётом позиции.
-    private fun parseRoute(track: String): List<TrackFilePoint> =
+    private fun parseRoute(track: String): List<RoutePoint> =
         track.splitToSequence('/').filter { it.isNotBlank() }.map { point ->
             val fields = point.split(',')
             require(fields.size == 3)
@@ -379,32 +389,22 @@ class MyLocationService : LifecycleService() {
             val lon = lonText.toDouble()
             val distance = distanceText.toFloat()
             require(lat in -90.0..90.0 && lon in -180.0..180.0 && distance.isFinite())
-            TrackFilePoint(lat, lon, distance.toDouble())
+            RoutePoint(lat, lon, distance)
         }.toList()
 
-    private fun matchOrdinaryTrack(
-        location: Location,
-        distanceTo: (Double, Double) -> Float,
-        oddDirection: Boolean,
-        trainLengthMeters: Float,
-    ): RoutePosition? {
+    private data class RoutePoint(val lat: Double, val lon: Double, val distKm: Float)
+
+    private fun nearestOrdinaryTrackDistance(distanceTo: (Double, Double) -> Float): Float? {
         var best = 2000f
-        var index = -1
-        distanceKmList.forEachIndexed { candidate, point ->
-            val metersAway = distanceTo(point.latitude, point.longitude)
+        var result: Float? = null
+        for (point in distanceKmList) {
+            val metersAway = distanceTo(point.lat, point.lon)
             if (metersAway < best) {
                 best = metersAway
-                index = candidate
+                result = point.distKm
             }
         }
-        if (index < 0) return null
-        return RoutePosition(
-            distanceKmList[index].distance.toFloat(),
-            trainRouteDisplay(
-                distanceKmList.size, distanceKmList::get, index, location.latitude, location.longitude,
-                oddDirection, trainLengthMeters,
-            ),
-        )
+        return result
     }
 
     data class ListCustomField(val km: Int,
@@ -512,11 +512,7 @@ class MyLocationService : LifecycleService() {
 
         initSoundPoolTreck()
         navigationPreferences.registerOnSharedPreferenceChangeListener(advanceModeListener)
-        if (detailedAdvanceEnabled) {
-            val voice = OfflineLimitationVoice(applicationContext)
-            advanceVoice = voice
-            lifecycleScope.launch { voice.prepare() }
-        }
+        if (detailedAdvanceEnabled) advanceVoice = OfflineLimitationVoice(applicationContext)
         startSoundPlaybackWorker()
 
         // # Кодекс: Завершаем расчёт для текущей точки GPS перед обработкой следующей.
@@ -745,10 +741,6 @@ class MyLocationService : LifecycleService() {
 
     private fun clearAdvanceAndTailSounds() {
         clearAdvanceWarnings()
-        speedWarningState.clear()
-        isOgranichenie = 0
-        myOgranichenie.clear()
-        myOgranichenieList.clear()
         pendingClips.clear()
         clipQueues.values.forEach { it.clear() }
         audioEventsReady.trySend(Unit)
@@ -886,9 +878,6 @@ class MyLocationService : LifecycleService() {
             if (!canProcess(currentLocation)) continue
             if (routeLoadJob?.isActive != true && receivedFirstFix) {
                 val oddDirection = SharedPref.getValue(baseContext) != 0
-                activeLimitations.selectDirection(oddDirection)
-                var trainGeometry = emptyList<GeoPoint>()
-                var trainForwardBearing: Float? = null
                 if (currentLocation.speed > 0.4 || isDebag){
                     // # Кодекс: Дожидаемся чтения базы перед расчётом предупреждений для текущей точки.
                     val revisionAtStart = routeRevision
@@ -911,14 +900,12 @@ class MyLocationService : LifecycleService() {
                         mLoc.distanceTo(pointLoc)
                     }
                     val indexed = longTrack
-                    // # Кодекс: рисуем длину состава без 50-метрового запаса для предупреждений.
-                    val trainLength = (SharedPref.getValueUsl(baseContext).toFloatOrNull() ?: 0f) * 14
-                    val match = if (indexed == null) {
-                        matchOrdinaryTrack(currentLocation, distanceTo, oddDirection, trainLength)
+                    val matchedDistance = if (indexed == null) {
+                        nearestOrdinaryTrackDistance(distanceTo)
                     } else {
                         try {
                             withContext(Dispatchers.IO) {
-                                indexed.matchPosition(mLoc.latitude, mLoc.longitude, distanceTo, oddDirection, trainLength)
+                                indexed.nearestDistance(mLoc.latitude, mLoc.longitude, distanceTo)
                             }
                         } catch (e: IOException) {
                             Log.e("MyLocationService", "Could not read long route", e)
@@ -926,22 +913,18 @@ class MyLocationService : LifecycleService() {
                         }
                     }
                     if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
-                    val matchedRoute = match != null
+                    val matchedRoute = matchedDistance != null
                     hasAdvanceRoutePosition = matchedRoute
                     if (longTrackSelected && !matchedRoute) continue
-                    if (match != null) {
-                        distance = match.distance
-                        trainGeometry = match.train.points.map { GeoPoint(it.latitude, it.longitude) }
-                        trainForwardBearing = match.train.forwardBearing
+                    if (matchedDistance != null) {
+                        distance = matchedDistance
                         Log.d("MyLog", "distance: $distance")
                     }
                     val useDetailedAdvance = matchedRoute && detailedAdvanceEnabled
                     val pendingAdvance = mutableListOf<AdvanceNotice>()
 
-                    if (matchedRoute) {
-                        routeApproachAnnouncements.updatePosition(distance, oddDirection)
-                        discardPassedPickets(oddDirection)
-                    }
+                    // # Кодекс: предыдущий запрос не должен влиять на следующую точку GPS.
+                    brakeAnnouncementRequested = false
                     if (oddDirection) {
 
                         calculationKmNechet()
@@ -1012,6 +995,7 @@ class MyLocationService : LifecycleService() {
                             SharedPref.setValueDeletePkStart(baseContext, 0)
                             SharedPref.setValueDeleteKmFinish(baseContext, 0)
                             SharedPref.setValueDeletePkFinish(baseContext, 0)
+                            Log.d("MyLog", "mySpeed => ${dataListArray[0].speed}")
                         }
 //                        Log.d("MyLog16", "mySpeed16 => $mySpeed")
                         Log.d("MyLog33", "myOgranichenieList => $myOgranichenieList")
@@ -1224,6 +1208,8 @@ class MyLocationService : LifecycleService() {
 
                         }
 
+                        myBrake.clear()
+                        brake500.clear()
 
                         // # Кодекс: берём тип торможения из записи, соответствующей текущей точке оповещения.
                         for (item in dataListBrakesNechet) {
@@ -1232,21 +1218,36 @@ class MyLocationService : LifecycleService() {
                             if (km !in 1..9999 || picket !in 1..10) continue
 
                             val brakeStart = (km - 1) * 1000 + (picket - 1) * 100 + 99
-                            if (matchedRoute) {
-                                val approach = brakeStart + 500
-                                enqueueRouteAnnouncement(brakeStart + 4000, approach, 12)
-                                routeApproachAnnouncements.collectBrake(approach, brakeStart, item.fieldNechetCustom)
-                                    ?.let(::enqueueRouteSlot)
+                            val announcementPosition = brakeStart + 500
+                            myBrake.add(brakeStart + 4000)
+                            brake500.add(announcementPosition)
+
+                            if (brakeAnnouncementRequested && faktStartKmNechet == announcementPosition &&
+                                distance >= announcementPosition - 98 && distance <= announcementPosition
+                            ) {
+                                enqueueBrakeAnnouncement(item.fieldNechetCustom)
+                                brakeAnnouncementRequested = false
                             }
                         }
 
+                        myPantograph.clear()
+                        pantograph800.clear()
 
-                        for (item in dataListPantographsNechet) {
-                            if (!matchedRoute || item.startNechet !in 1..9999 || item.picketStartNechet !in 1..10) continue
-                            val start = limitationPicketEdge(item.startNechet, item.picketStartNechet, upperEdge = true)
-                            val approach = start + 800
-                            enqueueRouteAnnouncement(start + 3000, approach, 13)
-                            enqueueRouteAnnouncement(approach, start, 11)
+                        for (item in dataListPantographsNechet){
+
+                            titleStartPantographNechet = item.startNechet
+                            piketStartPantographNechet = item.picketStartNechet
+
+                            // # Кодекс: Мгновенный расчёт начала зоны токоприёмника для нечётного пути (вместо 10 циклов x..x9)
+                            if (titleStartPantographNechet in 1..9999 && piketStartPantographNechet in 1..10) {
+                                faktNachKmPantographNechet = (titleStartPantographNechet - 1) * 1000 + (piketStartPantographNechet - 1) * 100 + 99
+                                piketNachKmPantographNechet = piketStartPantographNechet
+                            }
+
+                            myPantograph.add(faktNachKmPantographNechet + 3000)
+                            pantograph800.add(faktNachKmPantographNechet + 800)
+
+                            // Конец расчёта начала Опускания токоприемников по киллометро
                         }
 
                         if (myEndLimitationSound.isNotEmpty()) {
@@ -1260,7 +1261,7 @@ class MyLocationService : LifecycleService() {
                         if (idNechetRemove != -1) {
                             deletedIds.add(idNechetRemove) // Запоминаем ID, чтобы он больше не добавился
                             // 1. Вызываем безопасное удаление
-                            activeLimitations.remove(idNechetRemove)
+                            removeItemById(idNechetRemove)
 
                             // 2. Сразу же сбрасываем значение в SharedPref в дефолтное
                             SharedPref.setValueDeleteId(baseContext, -1)
@@ -1268,8 +1269,7 @@ class MyLocationService : LifecycleService() {
 
                         // # Кодекс: убираем из списка также ограничения, удалённые группой ДУ-61.
                         val savedLimitationIds = dataListLimitationsNechet.mapTo(hashSetOf()) { it.idNechet }
-                        speedWarningState.beginUpdate(true, savedLimitationIds)
-                        activeLimitations.retain(savedLimitationIds)
+                        activeLimitations = activeLimitations.filter { it.idService in savedLimitationIds }
                         deletedIds.retainAll(savedLimitationIds)
                         announcedAdvance.keys.removeAll { (odd, id) -> odd && (id !in savedLimitationIds || id in deletedIds) }
 
@@ -1321,7 +1321,7 @@ class MyLocationService : LifecycleService() {
                                         if (idNechet > 0 && !deletedIds.contains(idNechet)) {
                                             val newItem = ListOgrFakt1( idService = idNechet, nachalo = titleStartNechet, piketNachalo = piketStartNechet, finish = titleFinishNechet, piketFinish = piketFinishNechet, speed = item.speedNechet)
                                             Log.d("MyLog154", "newItem => ${newItem.id}, ${newItem.idService}, ${newItem.nachalo}, ${newItem.piketNachalo}, ${newItem.finish}, ${newItem.piketFinish}, ${newItem.speed}")
-                                            activeLimitations.put(newItem)
+                                            addItem(newItem)
                                         }
 
                                         val idNechetUpdate = SharedPref.getValueUpdateId(baseContext)
@@ -1341,10 +1341,10 @@ class MyLocationService : LifecycleService() {
                                                     piketFinish = finishPkNechetUpdate,
                                                     speed = speedNechetUpdate
                                                 )
-                                                activeLimitations.update(newItemUpdate)
+                                                updateItem(newItemUpdate)
                                             } else {
                                                 // Если скорость изменилась на ту, которой нет в списке allowedSpeeds — удаляем этот элемент из списка км/ч!
-                                                activeLimitations.remove(idNechetUpdate)
+                                                removeItemById(idNechetUpdate)
                                             }
 
                                             SharedPref.setValueUpdateId(baseContext, 0)
@@ -1357,27 +1357,29 @@ class MyLocationService : LifecycleService() {
                                     }
                                 }
                             } else {
-                                activeLimitations.remove(idNechet)
+                                removeItemById(idNechet)
                             }
 
                             // Предупреждение о превышении ограничения скорости
 
-                            if (matchedRoute && idNechet > 0 && idNechet !in deletedIds &&
-                                item.speedNechet in allowedSpeeds &&
-                                titleStartNechet in 1..9999 && titleFinishNechet in 1..9999 &&
-                                piketStartNechet in 1..10 && piketFinishNechet in 1..10 &&
-                                speedWarningState.trySchedule(
-                                    idNechet, faktNachKmNechet, faktEndKmNechet,
-                                    item.speedNechet, true, distance, currentLocation.speed * 3.6,
-                                    sumCalculateUslNechet, canSchedule = isOgranichenie == 0
-                                )
-                            ) {
-                                isOgranichenie = item.speedNechet
-                                myOgranichenie.clear()
-                                myOgranichenie.add(faktStartKmNechet - 100)
+                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 15){
+                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
+                                if (currentLocation.speed * 3.6 >= 14 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 15 && isOgr15){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 15
+                                        val myOgr = faktStartKmNechet - 100
+                                        Log.d("MyLog1", "myOgr = $myOgr")
+                                        myOgranichenie.add(myOgr)
+                                    }
+                                    isOgr15 = false
+                                } else if (currentLocation.speed * 3.6 <= 12 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 15) {
+                                    isOgr15 = true
+                                }
                             }
 
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 15){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
@@ -1390,7 +1392,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 25){
+                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
+                                if (currentLocation.speed * 3.6 >= 24 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 25 && isOgr25){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 25
+                                        val myOgr = faktStartKmNechet - 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr25 = false
+                                } else if (currentLocation.speed * 3.6 <= 22 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 25) {
+                                    isOgr25 = true
+                                }
+                            }
+
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 25){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
@@ -1403,7 +1422,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 40){
+                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
+                                if (currentLocation.speed * 3.6 >= 39 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 40 && isOgr40){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 40
+                                        val myOgr = faktStartKmNechet - 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr40 = false
+                                } else if (currentLocation.speed * 3.6 <= 37 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 40) {
+                                    isOgr40 = true
+                                }
+                            }
+
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 40){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
@@ -1416,7 +1452,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 50){
+                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
+                                if (currentLocation.speed * 3.6 >= 49 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 50 && isOgr50){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 50
+                                        val myOgr = faktStartKmNechet - 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr50 = false
+                                } else if (currentLocation.speed * 3.6 <= 47 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 50) {
+                                    isOgr50 = true
+                                }
+                            }
+
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 50){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
@@ -1429,7 +1482,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 55){
+                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
+                                if (currentLocation.speed * 3.6 >= 54 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 55 && isOgr55){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 55
+                                        val myOgr = faktStartKmNechet - 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr55 = false
+                                } else if (currentLocation.speed * 3.6 <= 52 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 55) {
+                                    isOgr55 = true
+                                }
+                            }
+
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 55){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
@@ -1442,7 +1512,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 60){
+                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
+                                if (currentLocation.speed * 3.6 >= 59 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 60 && isOgr60){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 60
+                                        val myOgr = faktStartKmNechet - 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr60 = false
+                                } else if (currentLocation.speed * 3.6 <= 57 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 60) {
+                                    isOgr60 = true
+                                }
+                            }
+
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 60){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
@@ -1455,7 +1542,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 65){
+                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
+                                if (currentLocation.speed * 3.6 >= 64 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 65 && isOgr65){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 65
+                                        val myOgr = faktStartKmNechet - 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr65 = false
+                                } else if (currentLocation.speed * 3.6 <= 62 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 65) {
+                                    isOgr65 = true
+                                }
+                            }
+
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 65){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
@@ -1468,7 +1572,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 70){
+                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
+                                if (currentLocation.speed * 3.6 >= 69 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 70 && isOgr70){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 70
+                                        val myOgr = faktStartKmNechet - 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr70 = false
+                                } else if (currentLocation.speed * 3.6 <= 67 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 70) {
+                                    isOgr70 = true
+                                }
+                            }
+
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 70){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
@@ -1481,7 +1602,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 75){
+                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
+                                if (currentLocation.speed * 3.6 >= 74 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 75 && isOgr75){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 75
+                                        val myOgr = faktStartKmNechet - 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr75 = false
+                                } else if (currentLocation.speed * 3.6 <= 72 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 75) {
+                                    isOgr75 = true
+                                }
+                            }
+
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 75){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmNechet - sumCalculateUslNechet).toInt())
 
@@ -1716,6 +1854,7 @@ class MyLocationService : LifecycleService() {
                             SharedPref.setValueDeletePkStart(baseContext, 0)
                             SharedPref.setValueDeleteKmFinish(baseContext, 0)
                             SharedPref.setValueDeletePkFinish(baseContext, 0)
+                            Log.d("MyLog98", "mySpeed => ${dataListArray[0].speed}")
                         }
                         Log.d("MyLog33", "myOgranichenieList => $myOgranichenieList")
                         Log.d("MyLog33", "myPrev400List => $myPrev400List")
@@ -1938,6 +2077,8 @@ class MyLocationService : LifecycleService() {
 
                         }
 
+                        myBrake.clear()
+                        brake500.clear()
 
                         // # Кодекс: берём тип торможения из записи, соответствующей текущей точке оповещения.
                         for (item in dataListBrakesChet) {
@@ -1946,21 +2087,38 @@ class MyLocationService : LifecycleService() {
                             if (km !in 1..10000 || picket !in 1..10) continue
 
                             val brakeStart = (km - 1) * 1000 + (picket - 1) * 100 + 1
-                            if (matchedRoute) {
-                                val approach = brakeStart - 500
-                                enqueueRouteAnnouncement(brakeStart - 4000, approach, 12)
-                                routeApproachAnnouncements.collectBrake(approach, brakeStart, item.fieldChetCustom)
-                                    ?.let(::enqueueRouteSlot)
+                            val announcementPosition = brakeStart - 500
+                            myBrake.add(brakeStart - 4000)
+                            brake500.add(announcementPosition)
+
+                            if (brakeAnnouncementRequested && faktStartKmChet == announcementPosition &&
+                                distance >= announcementPosition && distance <= announcementPosition + 98
+                            ) {
+                                enqueueBrakeAnnouncement(item.fieldChetCustom)
+                                brakeAnnouncementRequested = false
                             }
                         }
 
+                        myPantograph.clear()
+                        pantograph800.clear()
 
-                        for (item in dataListPantographsChet) {
-                            if (!matchedRoute || item.startChet !in 1..10000 || item.picketStartChet !in 1..10) continue
-                            val start = limitationPicketEdge(item.startChet, item.picketStartChet, upperEdge = false)
-                            val approach = start - 800
-                            enqueueRouteAnnouncement(start - 3000, approach, 13)
-                            enqueueRouteAnnouncement(approach, start, 11)
+                        for (item in dataListPantographsChet){
+
+                            titleStartPantographChet = item.startChet
+                            piketStartPantographChet = item.picketStartChet
+
+                            // Начало расчёта начала Опускания токоприемников по киллометро
+
+                            // # Кодекс: Мгновенный расчёт начала зоны токоприёмника (вместо 10 циклов z..z9)
+                            if (titleStartPantographChet in 1..10000 && piketStartPantographChet in 1..10) {
+                                faktNachKmPantographChet = (titleStartPantographChet - 1) * 1000 + (piketStartPantographChet - 1) * 100 + 1
+                                piketNachKmPantographChet = piketStartPantographChet
+                            }
+
+                            myPantograph.add(faktNachKmPantographChet - 3000)
+                            pantograph800.add(faktNachKmPantographChet - 800)
+
+                            // Конец расчёта начала Опускания токоприемников по киллометро
                         }
 
                         if (myEndLimitationSound.isNotEmpty()) {
@@ -1974,7 +2132,7 @@ class MyLocationService : LifecycleService() {
                         if (idChetRemove != -1) {
                             deletedIds.add(idChetRemove) // Запоминаем ID, чтобы он больше не добавился
                             // 1. Вызываем безопасное удаление
-                            activeLimitations.remove(idChetRemove)
+                            removeItemById(idChetRemove)
 
                             // 2. Сразу же сбрасываем значение в SharedPref в дефолтное
                             SharedPref.setValueDeleteId(baseContext, -1)
@@ -1982,8 +2140,7 @@ class MyLocationService : LifecycleService() {
 
                         // # Кодекс: убираем из списка также ограничения, удалённые группой ДУ-61.
                         val savedLimitationIds = dataListLimitationsChet.mapTo(hashSetOf()) { it.idChet }
-                        speedWarningState.beginUpdate(false, savedLimitationIds)
-                        activeLimitations.retain(savedLimitationIds)
+                        activeLimitations = activeLimitations.filter { it.idService in savedLimitationIds }
                         deletedIds.retainAll(savedLimitationIds)
                         announcedAdvance.keys.removeAll { (odd, id) -> !odd && (id !in savedLimitationIds || id in deletedIds) }
 
@@ -2037,7 +2194,7 @@ class MyLocationService : LifecycleService() {
                                         if (idChet > 0 && !deletedIds.contains(idChet)) {
                                             val newItem = ListOgrFakt1( idService = idChet, nachalo = titleStartChet, piketNachalo = piketStartChet, finish = titleFinishChet, piketFinish = piketFinishChet, speed = item.speedChet)
                                             Log.d("MyLog154", "newItem => ${newItem.id}, ${newItem.idService}, ${newItem.nachalo}, ${newItem.piketNachalo}, ${newItem.finish}, ${newItem.piketFinish}, ${newItem.speed}")
-                                            activeLimitations.put(newItem)
+                                            addItem(newItem)
                                         }
 
                                         val idChetUpdate = SharedPref.getValueUpdateId(baseContext)
@@ -2057,10 +2214,10 @@ class MyLocationService : LifecycleService() {
                                                     piketFinish = finishPkChetUpdate,
                                                     speed = speedChetUpdate
                                                 )
-                                                activeLimitations.update(newItemUpdate)
+                                                updateItem(newItemUpdate)
                                             } else {
                                                 // Если скорость изменилась на ту, которой нет в списке allowedSpeeds — удаляем этот элемент из списка км/ч!
-                                                activeLimitations.remove(idChetUpdate)
+                                                removeItemById(idChetUpdate)
                                             }
 
                                             SharedPref.setValueUpdateId(baseContext, 0)
@@ -2073,27 +2230,29 @@ class MyLocationService : LifecycleService() {
                                     }
                                 }
                             } else {
-                                activeLimitations.remove(idChet)
+                                removeItemById(idChet)
                             }
 
                             // Предупреждение о превышении ограничения скорости
 
-                            if (matchedRoute && idChet > 0 && idChet !in deletedIds &&
-                                item.speedChet in allowedSpeeds &&
-                                titleStartChet in 1..10000 && titleFinishChet in 1..10000 &&
-                                piketStartChet in 1..10 && piketFinishChet in 1..10 &&
-                                speedWarningState.trySchedule(
-                                    idChet, faktNachKmChet, faktEndKmChet,
-                                    item.speedChet, false, distance, currentLocation.speed * 3.6,
-                                    sumCalculateUslChet, canSchedule = isOgranichenie == 0
-                                )
-                            ) {
-                                isOgranichenie = item.speedChet
-                                myOgranichenie.clear()
-                                myOgranichenie.add(faktStartKmChet + 100)
+                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 15){
+                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
+                                if (currentLocation.speed * 3.6 >= 14 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 15 && isOgr15){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 15
+                                        val myOgr = faktStartKmChet + 100
+                                        Log.d("MyLog1", "myOgr = $myOgr")
+                                        myOgranichenie.add(myOgr)
+                                    }
+                                    isOgr15 = false
+                                } else if (currentLocation.speed * 3.6 <= 12 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 15) {
+                                    isOgr15 = true
+                                }
                             }
 
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 15){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
@@ -2106,7 +2265,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 25){
+                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
+                                if (currentLocation.speed * 3.6 >= 24 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 25 && isOgr25){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 25
+                                        val myOgr = faktStartKmChet + 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr25 = false
+                                } else if (currentLocation.speed * 3.6 <= 22 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 25) {
+                                    isOgr25 = true
+                                }
+                            }
+
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 25){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
@@ -2119,7 +2295,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 40){
+                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
+                                if (currentLocation.speed * 3.6 >= 39 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 40 && isOgr40){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 40
+                                        val myOgr = faktStartKmChet + 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr40 = false
+                                } else if (currentLocation.speed * 3.6 <= 37 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 40) {
+                                    isOgr40 = true
+                                }
+                            }
+
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 40){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
@@ -2132,7 +2325,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 50){
+                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
+                                if (currentLocation.speed * 3.6 >= 49 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 50 && isOgr50){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 50
+                                        val myOgr = faktStartKmChet + 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr50 = false
+                                } else if (currentLocation.speed * 3.6 <= 47 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 50) {
+                                    isOgr50 = true
+                                }
+                            }
+
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 50){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
@@ -2145,7 +2355,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 55){
+                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
+                                if (currentLocation.speed * 3.6 >= 54 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 55 && isOgr55){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 55
+                                        val myOgr = faktStartKmChet + 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr55 = false
+                                } else if (currentLocation.speed * 3.6 <= 52 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 55) {
+                                    isOgr55 = true
+                                }
+                            }
+
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 55){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
@@ -2158,7 +2385,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 60){
+                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
+                                if (currentLocation.speed * 3.6 >= 59 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 60 && isOgr60){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 60
+                                        val myOgr = faktStartKmChet + 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr60 = false
+                                } else if (currentLocation.speed * 3.6 <= 57 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 60) {
+                                    isOgr60 = true
+                                }
+                            }
+
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 60){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
@@ -2171,7 +2415,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 65){
+                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
+                                if (currentLocation.speed * 3.6 >= 64 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 65 && isOgr65){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 65
+                                        val myOgr = faktStartKmChet + 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr65 = false
+                                } else if (currentLocation.speed * 3.6 <= 62 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 65) {
+                                    isOgr65 = true
+                                }
+                            }
+
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 65){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
@@ -2184,7 +2445,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 70){
+                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
+                                if (currentLocation.speed * 3.6 >= 69 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 70 && isOgr70){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 70
+                                        val myOgr = faktStartKmChet + 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr70 = false
+                                } else if (currentLocation.speed * 3.6 <= 67 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 70) {
+                                    isOgr70 = true
+                                }
+                            }
+
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 70){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
@@ -2197,7 +2475,24 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
+                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 75){
+                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
+                                if (currentLocation.speed * 3.6 >= 74 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 75 && isOgr75){
+                                    if (isOgranichenie == 0) {
+                                        myOgranichenie.clear()
+                                        isOgranichenie = 75
+                                        val myOgr = faktStartKmChet + 100
+                                        myOgranichenie.add(myOgr)
+                                    }
+
+                                    isOgr75 = false
+                                } else if (currentLocation.speed * 3.6 <= 72 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 75) {
+                                    isOgr75 = true
+                                }
+                            }
+
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 75){
+                                myOgranichenie.clear()
                                 myEndLimitationSound.clear()
                                 myEndLimitationSound.add((faktEndKmChet + sumCalculateUslChet).toInt())
 
@@ -2390,21 +2685,31 @@ class MyLocationService : LifecycleService() {
 
                 // # Кодекс: для прогресса используем тот же отступ по длине состава, что и при снятии предупреждения.
                 val trainClearanceMeters = if (oddDirection) sumCalculateUslNechet else sumCalculateUslChet
-                val activeLimitationsSnapshot = activeLimitations.snapshot(distance, oddDirection, trainClearanceMeters)
+                // # Кодекс: сортируем предупреждения по началу участка в порядке движения.
+                val byStart = compareBy<ListOgrFakt1>({ it.nachalo }, { it.piketNachalo })
+                val displayOrder = if (oddDirection) byStart.reversed() else byStart
+                val activeLimitationsSnapshot = activeLimitations
+                    .associateBy { it.idService }.values
+                    .sortedWith(displayOrder)
+                    // # Кодекс: прогресс рассчитываем отдельно для каждого ограничения по позиции на маршруте.
+                    .map { limit ->
+                        limit.copy(
+                            progressPercent = limitationProgressPercent(
+                                distance, limit.nachalo, limit.piketNachalo, limit.finish, limit.piketFinish,
+                                oddDirection, trainClearanceMeters
+                            )
+                        )
+                    }
                 val locModel = LocationModel(
                     currentLocation.speed,
                     distance,
                     kmDistance,
                     pkDistance,
                     geoPointsTrack,
-                    activeLimitationsSnapshot,
+                    activeLimitationsSnapshot.toMutableList(),
                     tvKmPkList,
                     navigationSessionId,
                     longRouteReference,
-                    trainGeometry = trainGeometry,
-                    trainFixNanos = currentLocation.elapsedRealtimeNanos,
-                    trainForwardBearing = trainForwardBearing,
-                    routeId = requestedRouteId,
                 )
                 Log.d("MyLog156", "Сервис отправляет размер списка: ${activeLimitationsSnapshot.size}")
                 sendLocData(locModel)
@@ -2741,11 +3046,146 @@ class MyLocationService : LifecycleService() {
     }
 
     private fun calculationKm() {
-        val picket = EvenRoutePicket.at(distance) ?: return
-        kmDistance = picket.kilometer
-        pkDistance = picket.picket
-        faktStartKmChet = picket.start
-        faktFinishKmChet = picket.end
+        var q = 1001
+        var q1 = 1101
+        var q2 = 1201
+        var q3 = 1301
+        var q4 = 1401
+        var q5 = 1501
+        var q6 = 1601
+        var q7 = 1701
+        var q8 = 1801
+        var q9 = 1901
+
+        var w = 1099
+        var w1 = 1199
+        var w2 = 1299
+        var w3 = 1399
+        var w4 = 1499
+        var w5 = 1599
+        var w6 = 1699
+        var w7 = 1799
+        var w8 = 1899
+        var w9 = 1999
+
+        var qkm = 2
+        var qpk = 1
+
+        while (q < 9999999) {
+            q += 1000
+            q1 += 1000
+            q2 += 1000
+            q3 += 1000
+            q4 += 1000
+            q5 += 1000
+            q6 += 1000
+            q7 += 1000
+            q8 += 1000
+            q9 += 1000
+
+            w += 1000
+            w1 += 1000
+            w2 += 1000
+            w3 += 1000
+            w4 += 1000
+            w5 += 1000
+            w6 += 1000
+            w7 += 1000
+            w8 += 1000
+            w9 += 1000
+
+            qkm += 1
+
+            if (distance >= q && distance <= w){
+                qpk = 1
+                kmDistance = qkm
+                pkDistance = qpk
+
+                faktStartKmChet = q
+                faktFinishKmChet= w
+            }
+
+            if (distance >= q1 && distance <= w1){
+                qpk = 2
+                kmDistance = qkm
+                pkDistance = qpk
+
+                faktStartKmChet = q1
+                faktFinishKmChet = w1
+            }
+
+            if (distance >= q2 && distance <= w2){
+                qpk = 3
+                kmDistance = qkm
+                pkDistance = qpk
+
+                faktStartKmChet = q2
+                faktFinishKmChet = w2
+            }
+
+            if (distance >= q3 && distance <= w3){
+                qpk = 4
+                kmDistance = qkm
+                pkDistance = qpk
+
+                faktStartKmChet = q3
+                faktFinishKmChet = w3
+            }
+
+            if (distance >= q4 && distance <= w4){
+                qpk = 5
+                kmDistance = qkm
+                pkDistance = qpk
+
+                faktStartKmChet = q4
+                faktFinishKmChet = w4
+            }
+
+            if (distance >= q5 && distance <= w5){
+                qpk = 6
+                kmDistance = qkm
+                pkDistance = qpk
+
+                faktStartKmChet = q5
+                faktFinishKmChet = w5
+            }
+
+            if (distance >= q6 && distance <= w6){
+                qpk = 7
+                kmDistance = qkm
+                pkDistance = qpk
+
+                faktStartKmChet = q6
+                faktFinishKmChet = w6
+            }
+
+            if (distance >= q7 && distance <= w7){
+                qpk = 8
+                kmDistance = qkm
+                pkDistance = qpk
+
+                faktStartKmChet = q7
+                faktFinishKmChet = w7
+            }
+
+            if (distance >= q8 && distance <= w8){
+                qpk = 9
+                kmDistance = qkm
+                pkDistance = qpk
+
+                faktStartKmChet = q8
+                faktFinishKmChet = w8
+            }
+
+            if (distance >= q9 && distance <= w9){
+                qpk = 10
+                kmDistance = qkm
+                pkDistance = qpk
+
+                faktStartKmChet = q9
+                faktFinishKmChet = w9
+            }
+        }
     }
 
     private fun iteration011() {
@@ -2841,6 +3281,8 @@ class MyLocationService : LifecycleService() {
                                             for (itemPantograph800 in pantograph800List) {
                                                 if (faktStartKmChet == itemBrake500 &&
                                                     faktStartKmChet == itemPantograph800) {
+
+                                                    soundSpinnerBrake500()
 
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -3170,6 +3612,8 @@ class MyLocationService : LifecycleService() {
                                     if (myPantographList.isEmpty()){
                                         for (itemBrake500 in brake500List) {
                                             if (faktStartKmChet == itemBrake500) {
+
+                                                soundSpinnerBrake500()
 
                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -3567,6 +4011,8 @@ class MyLocationService : LifecycleService() {
                                                                         faktStartKmChet == itemBrakesList &&
                                                                         faktStartKmChet == itemPantographsList) {
 
+                                                                        soundSpinnerBrake500()
+
                                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                         for (custom in customField700) {
@@ -3710,6 +4156,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmChet == itemLimitationsList &&
                                                                     faktStartKmChet == itemBrakesList &&
                                                                     faktStartKmChet == itemPantographsList) {
+
+                                                                    soundSpinnerBrake500()
 
                                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -4082,6 +4530,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmChet == itemBrakesList &&
                                                                     faktStartKmChet == itemPantographsList) {
 
+                                                                    soundSpinnerBrake500()
+
                                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                     for (custom in customField700) {
@@ -4229,6 +4679,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemLimitationsList &&
                                                                 faktStartKmChet == itemBrakesList &&
                                                                 faktStartKmChet == itemPantographsList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -4607,6 +5059,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmChet == itemLimitationsList &&
                                                                     faktStartKmChet == itemBrakesList) {
 
+                                                                    soundSpinnerBrake500()
+
                                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                     for (custom in customField700) {
@@ -4754,6 +5208,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemMyPrev400List &&
                                                                 faktStartKmChet == itemLimitationsList &&
                                                                 faktStartKmChet == itemBrakesList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -5132,6 +5588,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmChet == itemLimitationsList &&
                                                                     faktStartKmChet == itemPantographsList) {
 
+                                                                    soundSpinnerBrake500()
+
                                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                     for (custom in customField700) {
@@ -5279,6 +5737,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemMyPrev400List &&
                                                                 faktStartKmChet == itemLimitationsList &&
                                                                 faktStartKmChet == itemPantographsList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -5654,6 +6114,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmChet == itemBrakesList &&
                                                                     faktStartKmChet == itemPantographsList) {
 
+                                                                    soundSpinnerBrake500()
+
                                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                     for (custom in customField700) {
@@ -5799,6 +6261,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemMyPrev400List &&
                                                                 faktStartKmChet == itemBrakesList &&
                                                                 faktStartKmChet == itemPantographsList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -6179,6 +6643,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemMyPrev400List &&
                                                                 faktStartKmChet == itemLimitationsList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -6330,6 +6796,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemOgranichenieList &&
                                                             faktStartKmChet == itemMyPrev400List &&
                                                             faktStartKmChet == itemLimitationsList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -6715,6 +7183,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemMyPrev400List &&
                                                                 faktStartKmChet == itemBrakesList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -6864,6 +7334,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemOgranichenieList &&
                                                             faktStartKmChet == itemMyPrev400List &&
                                                             faktStartKmChet == itemBrakesList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -7247,6 +7719,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemMyPrev400List &&
                                                                 faktStartKmChet == itemPantographsList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -7396,6 +7870,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemOgranichenieList &&
                                                             faktStartKmChet == itemMyPrev400List &&
                                                             faktStartKmChet == itemPantographsList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -7783,6 +8259,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemOgranichenieList &&
                                                             faktStartKmChet == itemMyPrev400List) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -7936,6 +8414,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmChet == itemBrake500 &&
                                                         faktStartKmChet == itemOgranichenieList &&
                                                         faktStartKmChet == itemMyPrev400List) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -8332,6 +8812,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemOgranichenieList &&
                                                             faktStartKmChet == itemLimitationsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -8487,6 +8969,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmChet == itemBrake500 &&
                                                         faktStartKmChet == itemOgranichenieList &&
                                                         faktStartKmChet == itemLimitationsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -8882,6 +9366,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemOgranichenieList &&
                                                             faktStartKmChet == itemBrakesList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -9035,6 +9521,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmChet == itemBrake500 &&
                                                         faktStartKmChet == itemOgranichenieList &&
                                                         faktStartKmChet == itemBrakesList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -9428,6 +9916,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemOgranichenieList &&
                                                             faktStartKmChet == itemPantographsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -9581,6 +10071,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmChet == itemBrake500 &&
                                                         faktStartKmChet == itemOgranichenieList &&
                                                         faktStartKmChet == itemPantographsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -9978,6 +10470,8 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemPantograph800 &&
                                                         faktStartKmChet == itemOgranichenieList) {
 
+                                                        soundSpinnerBrake500()
+
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                         for (custom in customField700) {
@@ -10136,6 +10630,8 @@ class MyLocationService : LifecycleService() {
                                             for (itemOgranichenieList in myOgranichenieList){
                                                 if (faktStartKmChet == itemBrake500 &&
                                                     faktStartKmChet == itemOgranichenieList) {
+
+                                                    soundSpinnerBrake500()
 
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -10532,6 +11028,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmChet == itemBrakesList &&
                                                                     faktStartKmChet == itemPantographsList) {
 
+                                                                    soundSpinnerBrake500()
+
                                                                     Log.d("MyLog2", "Озвучиваем Торможения ближе к цели")
 
                                                                     for (custom in customField700) {
@@ -10679,6 +11177,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemLimitationsList &&
                                                                 faktStartKmChet == itemBrakesList &&
                                                                 faktStartKmChet == itemPantographsList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -11061,6 +11561,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemLimitationsList &&
                                                                 faktStartKmChet == itemBrakesList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700List) {
@@ -11212,6 +11714,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemMyPrev400List &&
                                                             faktStartKmChet == itemLimitationsList &&
                                                             faktStartKmChet == itemBrakesList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -11600,6 +12104,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemLimitationsList &&
                                                                 faktStartKmChet == itemPantographsList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -11751,6 +12257,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemMyPrev400List &&
                                                             faktStartKmChet == itemLimitationsList &&
                                                             faktStartKmChet == itemPantographsList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -12136,6 +12644,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemBrakesList &&
                                                                 faktStartKmChet == itemPantographsList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -12285,6 +12795,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemMyPrev400List &&
                                                             faktStartKmChet == itemBrakesList &&
                                                             faktStartKmChet == itemPantographsList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -12675,6 +13187,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemMyPrev400List &&
                                                             faktStartKmChet == itemLimitationsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -12830,6 +13344,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmChet == itemBrake500 &&
                                                         faktStartKmChet == itemMyPrev400List &&
                                                         faktStartKmChet == itemLimitationsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -13225,6 +13741,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemMyPrev400List &&
                                                             faktStartKmChet == itemBrakesList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -13378,6 +13896,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmChet == itemBrake500 &&
                                                         faktStartKmChet == itemMyPrev400List &&
                                                         faktStartKmChet == itemBrakesList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -13771,6 +14291,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemMyPrev400List &&
                                                             faktStartKmChet == itemPantographsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -13924,6 +14446,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmChet == itemBrake500 &&
                                                         faktStartKmChet == itemMyPrev400List &&
                                                         faktStartKmChet == itemPantographsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -14321,6 +14845,8 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemPantograph800 &&
                                                         faktStartKmChet == itemMyPrev400List) {
 
+                                                        soundSpinnerBrake500()
+
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                         for (custom in customField700) {
@@ -14479,6 +15005,8 @@ class MyLocationService : LifecycleService() {
                                             for (itemMyPrev400List in myPrev400List){
                                                 if (faktStartKmChet == itemBrake500 &&
                                                     faktStartKmChet == itemMyPrev400List) {
+
+                                                    soundSpinnerBrake500()
 
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -14879,6 +15407,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemBrakesList &&
                                                                 faktStartKmChet == itemPantographsList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -15030,6 +15560,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemLimitationsList &&
                                                             faktStartKmChet == itemBrakesList &&
                                                             faktStartKmChet == itemPantographsList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -15426,6 +15958,8 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemPantograph800 &&
                                                         faktStartKmChet == itemLimitationsList) {
 
+                                                        soundSpinnerBrake500()
+
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                         for (custom in customField700) {
@@ -15591,6 +16125,8 @@ class MyLocationService : LifecycleService() {
                                             for (itemLimitationsList in myLimitationList){
                                                 if (faktStartKmChet == itemBrake500 &&
                                                     faktStartKmChet == itemLimitationsList) {
+
+                                                    soundSpinnerBrake500()
 
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -15995,6 +16531,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemLimitationsList &&
                                                             faktStartKmChet == itemBrakesList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -16150,6 +16688,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmChet == itemBrake500 &&
                                                         faktStartKmChet == itemLimitationsList &&
                                                         faktStartKmChet == itemBrakesList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -16548,6 +17088,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemLimitationsList &&
                                                             faktStartKmChet == itemPantographsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -16703,6 +17245,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmChet == itemBrake500 &&
                                                         faktStartKmChet == itemLimitationsList &&
                                                         faktStartKmChet == itemPantographsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -17098,6 +17642,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemBrakesList &&
                                                             faktStartKmChet == itemPantographsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -17251,6 +17797,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmChet == itemBrake500 &&
                                                         faktStartKmChet == itemBrakesList &&
                                                         faktStartKmChet == itemPantographsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -17648,6 +18196,8 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemPantograph800 &&
                                                         faktStartKmChet == itemBrakesList) {
 
+                                                        soundSpinnerBrake500()
+
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                         for (custom in customField700) {
@@ -17806,6 +18356,8 @@ class MyLocationService : LifecycleService() {
                                             for (itemBrakesList in myBrakeList){
                                                 if (faktStartKmChet == itemBrake500 &&
                                                     faktStartKmChet == itemBrakesList) {
+
+                                                    soundSpinnerBrake500()
 
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -18211,6 +18763,8 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmChet == itemPantograph800 &&
                                                         faktStartKmChet == itemPantographsList) {
 
+                                                        soundSpinnerBrake500()
+
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                         for (custom in customField700) {
@@ -18369,6 +18923,8 @@ class MyLocationService : LifecycleService() {
                                             for (itemPantographsList in myPantographList){
                                                 if (faktStartKmChet == itemBrake500 &&
                                                     faktStartKmChet == itemPantographsList) {
+
+                                                    soundSpinnerBrake500()
 
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -21436,6 +21992,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemLimitationsList &&
                                                             faktStartKmChet == itemBrakesList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -21512,6 +22070,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemLimitationsList &&
                                                             faktStartKmChet == itemPantographList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -21587,6 +22147,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmChet == itemOgranichenieList &&
                                                             faktStartKmChet == itemBrakeList &&
                                                             faktStartKmChet == itemPantographList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -22359,6 +22921,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemLimitationsList &&
                                                                 faktStartKmChet == itemBrakesList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -22433,6 +22997,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemLimitationsList &&
                                                                 faktStartKmChet == itemPantographList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -22506,6 +23072,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmChet == itemOgranichenieList &&
                                                                 faktStartKmChet == itemPantographList &&
                                                                 faktStartKmChet == itemBrakesList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -22885,6 +23453,8 @@ class MyLocationService : LifecycleService() {
                                                 if (faktStartKmNechet == itemBrake500 &&
                                                     faktStartKmNechet == itemPantograph800) {
 
+                                                    soundSpinnerBrake500()
+
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                     for (custom in customField700) {
@@ -23214,6 +23784,8 @@ class MyLocationService : LifecycleService() {
                                     if (myPantographList.isEmpty()){
                                         for (itemBrake500 in brake500List) {
                                             if (faktStartKmNechet == itemBrake500) {
+
+                                                soundSpinnerBrake500()
 
                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -23611,6 +24183,8 @@ class MyLocationService : LifecycleService() {
                                                                         faktStartKmNechet == itemBrakesList &&
                                                                         faktStartKmNechet == itemPantographsList) {
 
+                                                                        soundSpinnerBrake500()
+
                                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                         for (custom in customField700) {
@@ -23754,6 +24328,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmNechet == itemLimitationsList &&
                                                                     faktStartKmNechet == itemBrakesList &&
                                                                     faktStartKmNechet == itemPantographsList) {
+
+                                                                    soundSpinnerBrake500()
 
                                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -24126,6 +24702,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmNechet == itemBrakesList &&
                                                                     faktStartKmNechet == itemPantographsList) {
 
+                                                                    soundSpinnerBrake500()
+
                                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                     for (custom in customField700) {
@@ -24273,6 +24851,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemLimitationsList &&
                                                                 faktStartKmNechet == itemBrakesList &&
                                                                 faktStartKmNechet == itemPantographsList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -24651,6 +25231,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmNechet == itemLimitationsList &&
                                                                     faktStartKmNechet == itemBrakesList) {
 
+                                                                    soundSpinnerBrake500()
+
                                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                     for (custom in customField700) {
@@ -24798,6 +25380,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemMyPrev400List &&
                                                                 faktStartKmNechet == itemLimitationsList &&
                                                                 faktStartKmNechet == itemBrakesList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -25176,6 +25760,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmNechet == itemLimitationsList &&
                                                                     faktStartKmNechet == itemPantographsList) {
 
+                                                                    soundSpinnerBrake500()
+
                                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                     for (custom in customField700) {
@@ -25323,6 +25909,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemMyPrev400List &&
                                                                 faktStartKmNechet == itemLimitationsList &&
                                                                 faktStartKmNechet == itemPantographsList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -25698,6 +26286,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmNechet == itemBrakesList &&
                                                                     faktStartKmNechet == itemPantographsList) {
 
+                                                                    soundSpinnerBrake500()
+
                                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                     for (custom in customField700) {
@@ -25843,6 +26433,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemMyPrev400List &&
                                                                 faktStartKmNechet == itemBrakesList &&
                                                                 faktStartKmNechet == itemPantographsList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -26223,6 +26815,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemMyPrev400List &&
                                                                 faktStartKmNechet == itemLimitationsList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -26374,6 +26968,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemOgranichenieList &&
                                                             faktStartKmNechet == itemMyPrev400List &&
                                                             faktStartKmNechet == itemLimitationsList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -26759,6 +27355,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemMyPrev400List &&
                                                                 faktStartKmNechet == itemBrakesList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -26908,6 +27506,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemOgranichenieList &&
                                                             faktStartKmNechet == itemMyPrev400List &&
                                                             faktStartKmNechet == itemBrakesList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -27291,6 +27891,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemMyPrev400List &&
                                                                 faktStartKmNechet == itemPantographsList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -27440,6 +28042,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemOgranichenieList &&
                                                             faktStartKmNechet == itemMyPrev400List &&
                                                             faktStartKmNechet == itemPantographsList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -27827,6 +28431,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemOgranichenieList &&
                                                             faktStartKmNechet == itemMyPrev400List) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -27980,6 +28586,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmNechet == itemBrake500 &&
                                                         faktStartKmNechet == itemOgranichenieList &&
                                                         faktStartKmNechet == itemMyPrev400List) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -28376,6 +28984,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemOgranichenieList &&
                                                             faktStartKmNechet == itemLimitationsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -28531,6 +29141,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmNechet == itemBrake500 &&
                                                         faktStartKmNechet == itemOgranichenieList &&
                                                         faktStartKmNechet == itemLimitationsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -28926,6 +29538,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemOgranichenieList &&
                                                             faktStartKmNechet == itemBrakesList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -29078,6 +29692,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmNechet == itemBrake500 &&
                                                         faktStartKmNechet == itemOgranichenieList &&
                                                         faktStartKmNechet == itemBrakesList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -29471,6 +30087,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemOgranichenieList &&
                                                             faktStartKmNechet == itemPantographsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -29624,6 +30242,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmNechet == itemBrake500 &&
                                                         faktStartKmNechet == itemOgranichenieList &&
                                                         faktStartKmNechet == itemPantographsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -30021,6 +30641,8 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemPantograph800 &&
                                                         faktStartKmNechet == itemOgranichenieList) {
 
+                                                        soundSpinnerBrake500()
+
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                         for (custom in customField700) {
@@ -30178,6 +30800,8 @@ class MyLocationService : LifecycleService() {
                                             for (itemOgranichenieList in myOgranichenieList){
                                                 if (faktStartKmNechet == itemBrake500 &&
                                                     faktStartKmNechet == itemOgranichenieList) {
+
+                                                    soundSpinnerBrake500()
 
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -30572,6 +31196,8 @@ class MyLocationService : LifecycleService() {
                                                                     faktStartKmNechet == itemBrakesList &&
                                                                     faktStartKmNechet == itemPantographsList) {
 
+                                                                    soundSpinnerBrake500()
+
                                                                     Log.d("MyLog2", "Озвучиваем Торможения ближе к цели")
 
                                                                     for (custom in customField700) {
@@ -30719,6 +31345,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemLimitationsList &&
                                                                 faktStartKmNechet == itemBrakesList &&
                                                                 faktStartKmNechet == itemPantographsList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -31101,6 +31729,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemLimitationsList &&
                                                                 faktStartKmNechet == itemBrakesList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700List) {
@@ -31252,6 +31882,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemMyPrev400List &&
                                                             faktStartKmNechet == itemLimitationsList &&
                                                             faktStartKmNechet == itemBrakesList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -31640,6 +32272,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemLimitationsList &&
                                                                 faktStartKmNechet == itemPantographsList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -31791,6 +32425,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemMyPrev400List &&
                                                             faktStartKmNechet == itemLimitationsList &&
                                                             faktStartKmNechet == itemPantographsList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -32176,6 +32812,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemBrakesList &&
                                                                 faktStartKmNechet == itemPantographsList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -32325,6 +32963,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemMyPrev400List &&
                                                             faktStartKmNechet == itemBrakesList &&
                                                             faktStartKmNechet == itemPantographsList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -32715,6 +33355,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemMyPrev400List &&
                                                             faktStartKmNechet == itemLimitationsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -32870,6 +33512,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmNechet == itemBrake500 &&
                                                         faktStartKmNechet == itemMyPrev400List &&
                                                         faktStartKmNechet == itemLimitationsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -33265,6 +33909,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemMyPrev400List &&
                                                             faktStartKmNechet == itemBrakesList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -33418,6 +34064,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmNechet == itemBrake500 &&
                                                         faktStartKmNechet == itemMyPrev400List &&
                                                         faktStartKmNechet == itemBrakesList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -33811,6 +34459,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemMyPrev400List &&
                                                             faktStartKmNechet == itemPantographsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -33964,6 +34614,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmNechet == itemBrake500 &&
                                                         faktStartKmNechet == itemMyPrev400List &&
                                                         faktStartKmNechet == itemPantographsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -34361,6 +35013,8 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemPantograph800 &&
                                                         faktStartKmNechet == itemMyPrev400List) {
 
+                                                        soundSpinnerBrake500()
+
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                         for (custom in customField700) {
@@ -34518,6 +35172,8 @@ class MyLocationService : LifecycleService() {
                                             for (itemMyPrev400List in myPrev400List){
                                                 if (faktStartKmNechet == itemBrake500 &&
                                                     faktStartKmNechet == itemMyPrev400List) {
+
+                                                    soundSpinnerBrake500()
 
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -34916,6 +35572,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemBrakesList &&
                                                                 faktStartKmNechet == itemPantographsList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -35067,6 +35725,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemLimitationsList &&
                                                             faktStartKmNechet == itemBrakesList &&
                                                             faktStartKmNechet == itemPantographsList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -35463,6 +36123,8 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemPantograph800 &&
                                                         faktStartKmNechet == itemLimitationsList) {
 
+                                                        soundSpinnerBrake500()
+
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                         for (custom in customField700) {
@@ -35627,6 +36289,8 @@ class MyLocationService : LifecycleService() {
                                             for (itemLimitationsList in myLimitationList){
                                                 if (faktStartKmNechet == itemBrake500 &&
                                                     faktStartKmNechet == itemLimitationsList) {
+
+                                                    soundSpinnerBrake500()
 
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -36031,6 +36695,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemLimitationsList &&
                                                             faktStartKmNechet == itemBrakesList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -36186,6 +36852,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmNechet == itemBrake500 &&
                                                         faktStartKmNechet == itemLimitationsList &&
                                                         faktStartKmNechet == itemBrakesList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -36584,6 +37252,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemLimitationsList &&
                                                             faktStartKmNechet == itemPantographsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -36739,6 +37409,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmNechet == itemBrake500 &&
                                                         faktStartKmNechet == itemLimitationsList &&
                                                         faktStartKmNechet == itemPantographsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -37134,6 +37806,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemBrakesList &&
                                                             faktStartKmNechet == itemPantographsList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -37287,6 +37961,8 @@ class MyLocationService : LifecycleService() {
                                                     if (faktStartKmNechet == itemBrake500 &&
                                                         faktStartKmNechet == itemBrakesList &&
                                                         faktStartKmNechet == itemPantographsList) {
+
+                                                        soundSpinnerBrake500()
 
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -37684,6 +38360,8 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemPantograph800 &&
                                                         faktStartKmNechet == itemBrakesList) {
 
+                                                        soundSpinnerBrake500()
+
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                         for (custom in customField700) {
@@ -37841,6 +38519,8 @@ class MyLocationService : LifecycleService() {
                                             for (itemBrakesList in myBrakeList){
                                                 if (faktStartKmNechet == itemBrake500 &&
                                                     faktStartKmNechet == itemBrakesList) {
+
+                                                    soundSpinnerBrake500()
 
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -38244,6 +38924,8 @@ class MyLocationService : LifecycleService() {
                                                         faktStartKmNechet == itemPantograph800 &&
                                                         faktStartKmNechet == itemPantographsList) {
 
+                                                        soundSpinnerBrake500()
+
                                                         Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                         for (custom in customField700) {
@@ -38401,6 +39083,8 @@ class MyLocationService : LifecycleService() {
                                             for (itemPantographsList in myPantographList){
                                                 if (faktStartKmNechet == itemBrake500 &&
                                                     faktStartKmNechet == itemPantographsList) {
+
+                                                    soundSpinnerBrake500()
 
                                                     Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -41418,6 +42102,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemLimitationsList &&
                                                             faktStartKmNechet == itemBrakesList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -41494,6 +42180,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemLimitationsList &&
                                                             faktStartKmNechet == itemPantographList) {
 
+                                                            soundSpinnerBrake500()
+
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                             for (custom in customField700) {
@@ -41569,6 +42257,8 @@ class MyLocationService : LifecycleService() {
                                                             faktStartKmNechet == itemOgranichenieList &&
                                                             faktStartKmNechet == itemBrakeList &&
                                                             faktStartKmNechet == itemPantographList) {
+
+                                                            soundSpinnerBrake500()
 
                                                             Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -42341,6 +43031,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemLimitationsList &&
                                                                 faktStartKmNechet == itemBrakesList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -42415,6 +43107,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemLimitationsList &&
                                                                 faktStartKmNechet == itemPantographList) {
 
+                                                                soundSpinnerBrake500()
+
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
                                                                 for (custom in customField700) {
@@ -42488,6 +43182,8 @@ class MyLocationService : LifecycleService() {
                                                                 faktStartKmNechet == itemOgranichenieList &&
                                                                 faktStartKmNechet == itemPantographList &&
                                                                 faktStartKmNechet == itemBrakesList) {
+
+                                                                soundSpinnerBrake500()
 
                                                                 Log.d("MyLog2", "Озвучиваем Торможение ближе к цели")
 
@@ -42835,29 +43531,23 @@ class MyLocationService : LifecycleService() {
         }
     }
 
-    // # Кодекс: пропущенная отметка из старых блоков не должна занимать очередь.
-    private fun discardPassedPickets(oddDirection: Boolean) {
-        for (positions in listOf(
-            customField700List, brake500List, pantograph800List, myOgranichenieList,
-            myPrev400List, myLimitationList, myBrakeList, myPantographList
-        )) {
-            positions.removeAll { edge -> hasPassedPicket(distance, edge, oddDirection) }
+    private fun soundSpinnerBrake500() {
+        brakeAnnouncementRequested = true
+    }
+
+    // # Кодекс: ставим в очередь звук, указанный в записи для выбранной точки.
+    private fun enqueueBrakeAnnouncement(type: String) {
+        val soundKey = when (type) {
+            "Проба тормозов" -> 9
+            "Оживление тормозов" -> 10
+            else -> return
         }
-        if (myOgranichenieList.isEmpty() &&
-            myOgranichenie.firstOrNull()?.let { hasPassedPicket(distance, it, oddDirection) } == true
-        ) {
-            myOgranichenie.clear()
-            isOgranichenie = 0
+        trackSoundsMap[soundKey]?.let { soundId ->
+            Log.d("MyLog158", "Озвучиваем: $type")
+            pendingClips.add(soundId)
         }
     }
 
-    private fun enqueueRouteAnnouncement(trigger: Int, expiresAt: Int, slot: Int) {
-        if (routeApproachAnnouncements.collect(trigger, expiresAt, slot)) enqueueRouteSlot(slot)
-    }
-
-    private fun enqueueRouteSlot(slot: Int) {
-        trackSoundsMap[slot]?.let(pendingClips::add)
-    }
     private fun soundOgranichenie() {
 
         when (isOgranichenie) {
@@ -42936,6 +43626,30 @@ class MyLocationService : LifecycleService() {
         }
     }
 
+    // # Кодекс: Обновляем ограничения непосредственно в состоянии обработчика GPS.
+    private fun addItem(newItem: ListOgrFakt1) {
+        activeLimitations = (activeLimitations + newItem).sortedBy { it.piketNachalo }
+    }
+
+    private fun updateItem(updatedItem: ListOgrFakt1) {
+        activeLimitations = activeLimitations.map { currentItem ->
+            if (currentItem.idService == updatedItem.idService) updatedItem else currentItem
+        }
+    }
+
+    private fun removeItemById(idRemove: Int) {
+        if (idRemove == -1) {
+            Log.e("MyLog156", "Попытка удаления: невалидный ID (-1). Операция отменена.")
+            return
+        }
+
+        val updated = activeLimitations.filterNot { it.idService == idRemove }
+        if (updated.size == activeLimitations.size) {
+            Log.w("MyLog156", "Элемент с idService = $idRemove не найден в списке. Удаление пропущено.")
+        }
+        activeLimitations = updated
+    }
+
     override fun onDestroy() {
         // # Кодекс: сигналим при неожиданном вызове onDestroy, когда Android ещё выполняет код процесса.
         val interrupted = isRunning && navigationSession(this).contains(SESSION_ROUTE)
@@ -42961,7 +43675,7 @@ class MyLocationService : LifecycleService() {
         soundPoolTreck.release()
 
         // # Кодекс: При остановке сервиса очищаем список ограничений.
-        activeLimitations.clear()
+        activeLimitations = emptyList()
 
         // 2. Очищаем чёрный список удалённых ID (чтобы ID из чётного пути не блокировали нечётный при следующем старте)
         deletedIds.clear()
