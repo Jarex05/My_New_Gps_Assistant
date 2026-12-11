@@ -2,6 +2,7 @@ package com.mikhail_ryumkin_r.my_gps_assistant
 
 import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbNameClass
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.AdvanceLimitation
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.BogdanPcmCache
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.readContinuousKilometer
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.renderBogdanSpeech
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.spokenKilometer
@@ -146,6 +147,22 @@ class AdvanceLimitationTest {
             first.copy(startKm = 10000, endKm = 1, endPicket = 1, oddDirection = true).speechParts()
         )
         val next = cases[4]
+        val cache = BogdanPcmCache()
+        ZipFile(file).use { archive ->
+            for (parts in cases) {
+                for (text in listOf(parts.speed, parts.section, parts.openingWithLocation())) {
+                    assertTrue(renderBogdanSpeech(text, fragments).contentEquals(cache.render(text, archive)))
+                    assertTrue(cache.cachedBytes <= 4 * 1024 * 1024)
+                }
+            }
+            val km = 265
+            val limit = AdvanceLimitation(40, km, 5, km, 7, oddDirection = false)
+            val text = limit.speechParts().openingWithLocation()
+            val clip = FileInputStream(File(file.parentFile, "bogdan_three_digit.routepack")).use { stream ->
+                spokenKilometer(km) to readContinuousKilometer(stream.channel::read, 0, km)
+            }
+            assertTrue(renderBogdanSpeech(text, fragments, clip).contentEquals(cache.render(text, archive, clip)))
+        }
         assertEquals(
             "А на следующем, семьсот двадцать шестом километре, первом пикете " +
                 "действует ограничение скорости пятнадцать километров в час.",

@@ -14,7 +14,6 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.View.OnClickListener
@@ -65,7 +64,6 @@ import kotlin.getValue
 @Suppress("DEPRECATION")
 class RecordingARouteFragment : Fragment() {
     private var pl: Polyline? = null
-    private var sbL = StringBuilder("")
 
     private var savePlus50 = 0.0f
     private var saveMinus50 = 0.0f
@@ -250,7 +248,7 @@ class RecordingARouteFragment : Fragment() {
     }
 
     private suspend fun savePlus() = withContext(Dispatchers.Main) {
-        savePlus50 = 20.0f
+        savePlus50 = 10.0f
         val fragmentPlus = FragmentModelPlus(
             savePlus50
         )
@@ -264,7 +262,7 @@ class RecordingARouteFragment : Fragment() {
     }
 
     private suspend fun saveMinus() = withContext(Dispatchers.Main) {
-        saveMinus50 = 20.0f
+        saveMinus50 = 10.0f
         val fragmentMinus = FragmentModelMinus(
             saveMinus50
         )
@@ -302,10 +300,10 @@ class RecordingARouteFragment : Fragment() {
     @SuppressLint("DefaultLocale")
     private fun locationUpdateRecording() = with(binding){
         modelRecording.locationUpdatesRecording.observe(viewLifecycleOwner){
+            if (it == null || !isServiceRunningRecording) return@observe
             val distanceRecording = getString(
                 R.string.recording_distance, String.format("%.3f", it.distance1Recording / 1000.0f)
             )
-            sbL = it.sbL
 //            val kmPkRecording = "${it.kmDistanceRecording} км ${it.pkDistanceRecording} пк"
             val speedRecording = getString(R.string.recording_speed, String.format("%.0f", 3.6f * it.speedRecording))
             updatePolylineRecording(it.geoPointsList)
@@ -317,34 +315,9 @@ class RecordingARouteFragment : Fragment() {
         }
     }
 
-    private fun geoPointsToString(list: List<GeoPoint>): String {
-        val sb = StringBuilder()
-        val sbL = StringBuilder(sbL)
-
-        var lastDistance = 0f
-        list.forEachIndexed { index, item ->
-            lastDistance = if (index == 0) {
-                0f
-            } else {
-                val loc = Location("")
-                val loc2 = Location("")
-                loc.latitude = list[index - 1].latitude
-                loc.longitude = list[index - 1].longitude
-
-                loc2.latitude = item.latitude
-                loc2.longitude = item.longitude
-                lastDistance + loc.distanceTo(loc2)
-            }
-
-            sb.append("${item.latitude}, ${item.longitude}, $lastDistance /")
-
-        }
-        Log.d("MyLog", "Координаты $sbL")
-        return sbL.toString()
-    }
-
     private fun startStopServiceRecording() {
         if (!isServiceRunningRecording && !MyLocationServiceRecording.isRunningRecording){
+            isServiceRunningRecording = true
             startLocServiceRecording()
         } else {
             switchRecording.isGone = switchRecording.isVisible
@@ -356,6 +329,8 @@ class RecordingARouteFragment : Fragment() {
             binding.tvKmPkRecording.isVisible = binding.tvKmPkRecording.isGone
             // # Кодекс: передаём в Room тот же снимок трека при каждой попытке сохранения.
             val track = getTrackItem()
+            isServiceRunningRecording = false
+            releaseRecordingPreview()
             saveTrackDialog = DialogManager.showSaveDialog(
                 context = requireContext(),
                 scope = viewLifecycleOwner.lifecycleScope,
@@ -370,7 +345,14 @@ class RecordingARouteFragment : Fragment() {
             binding.fStartStopRecording.setImageResource(R.drawable.is_play_recording)
 
         }
-        isServiceRunningRecording = !isServiceRunningRecording
+    }
+
+    // # Кодекс: после остановки диалог хранит только готовый снимок для сохранения.
+    private fun releaseRecordingPreview() {
+        modelRecording.locationUpdatesRecording.value = null
+        locationModelRecording = null
+        pl?.setPoints(emptyList())
+        displayedRecordingPoints = 0
     }
 
     @SuppressLint("DefaultLocale")
@@ -379,7 +361,7 @@ class RecordingARouteFragment : Fragment() {
             null,
             "",
             String.format("%.3f", locationModelRecording?.distance1Recording?.div(1000.0f) ?: 0.0f),
-            geoPointsToString((locationModelRecording?.geoPointsList ?: listOf()))
+            locationModelRecording?.sbL?.toString().orEmpty()
 
         )
     }
@@ -404,8 +386,8 @@ class RecordingARouteFragment : Fragment() {
         // # Кодекс: новый сеанс начинает новую линию и новый снимок записи.
         pl?.setPoints(emptyList())
         displayedRecordingPoints = 0
-        sbL = StringBuilder()
         locationModelRecording = null
+        modelRecording.locationUpdatesRecording.value = null
         binding.tvDistanceRecording.text = getString(R.string.recording_distance, "—")
         binding.tvSpeedRecording.text = getString(R.string.recording_speed, "—")
         binding.tvSpeedRecording.contentDescription = getString(R.string.navigation_gps_waiting)
@@ -438,7 +420,7 @@ class RecordingARouteFragment : Fragment() {
 
     private val receiverRecording = object : BroadcastReceiver(){
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == MyLocationServiceRecording.LOC_MODEL_INTENT_RECORDING){
+            if (isServiceRunningRecording && intent?.action == MyLocationServiceRecording.LOC_MODEL_INTENT_RECORDING){
                 val locModel = intent.getSerializableExtra(MyLocationServiceRecording.LOC_MODEL_INTENT_RECORDING) as LocationModelRecording
                 modelRecording.locationUpdatesRecording.value = locModel
             }
@@ -481,6 +463,10 @@ class RecordingARouteFragment : Fragment() {
         saveTrackDialog = null
         LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(receiverRecording)
         if (::mLocOverlay.isInitialized) mLocOverlay.disableMyLocation()
+        pl?.setPoints(emptyList())
+        pl = null
+        locationModelRecording = null
+        if (!MyLocationServiceRecording.isRunningRecording) modelRecording.locationUpdatesRecording.value = null
         super.onDestroyView()
     }
 
