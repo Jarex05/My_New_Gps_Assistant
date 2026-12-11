@@ -38,6 +38,8 @@ import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationMod
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.util.GeoPoint
@@ -66,7 +68,7 @@ class MyLocationServiceRecording : Service() {
     private val gpsFilter = RecordingGpsFilter<Location> { previous, current -> previous.distanceTo(current) }
     private lateinit var locProviderRecording: FusedLocationProviderClient
     private lateinit var locRequestRecording: LocationRequest
-    private lateinit var myDbManagerRedacktor: MyDbManagerRedacktor
+    private val recordingScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var titleStartRedacktor: Int = 0
     private var piketStartRedacktor: Int = 0
     private var faktNachKmRedacktor: Int = 0
@@ -109,12 +111,10 @@ class MyLocationServiceRecording : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        myDbManagerRedacktor = MyDbManagerRedacktor(applicationContext)
+        if (isRunningRecording) return START_STICKY
         distance1Recording = SharedPref.Companion.getValueKmAddd(baseContext).toFloat()
         distance2Recording = SharedPref.Companion.getValueKmAddd(baseContext).toFloat()
         distance3Recording = SharedPref.Companion.getValueKmAddd(baseContext).toFloat()
-        registerLocReceiverPlus()
-        registerLocReceiverMinus()
         startNotificationRecording()
         startLocationUpdatesRecording()
         isRunningRecording = true
@@ -126,16 +126,26 @@ class MyLocationServiceRecording : Service() {
 
         geoPointsList = ArrayList()
         initLocationRecording()
+        registerLocReceiverPlus()
+        registerLocReceiverMinus()
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         isRunningRecording = false
+        val broadcasts = LocalBroadcastManager.getInstance(this)
+        broadcasts.unregisterReceiver(receiverPlus)
+        broadcasts.unregisterReceiver(receiverMinus)
+        recordingScope.cancel()
         locProviderRecording.removeLocationUpdates(locCallbackRecording)
+        // # Кодекс: экран сохраняет отдельный снимок, а сервис отпускает буферы записи.
+        geoPointsList = arrayListOf()
+        sbL = StringBuilder()
+        super.onDestroy()
     }
 
     private val locCallbackRecording = object : LocationCallback() {
         override fun onLocationResult(lResult: LocationResult) {
+            if (!isRunningRecording) return
             super.onLocationResult(lResult)
             val currentLocationRecording = lResult.lastLocation ?: return
             // # Кодекс: кэшированная точка не должна становиться началом нового отрезка.
@@ -168,14 +178,12 @@ class MyLocationServiceRecording : Service() {
                         distance2Recording -= update.distanceMeters
                         distance3Recording -= update.distanceMeters
 
-                        CoroutineScope(Dispatchers.IO).launch {
+                        recordingScope.launch {
                             calculationKmNechet()
                         }
 
-                        CoroutineScope(Dispatchers.Main).launch {
-                            myDbManagerRedacktor = MyDbManagerRedacktor(applicationContext)
-                            myDbManagerRedacktor.openDb()
-                            val dataListRedacktor = myDbManagerRedacktor.readDbDataRedacktorNechet()
+                        recordingScope.launch {
+                            val dataListRedacktor = readRecordingCorrections { readDbDataRedacktorNechet() }
                             for (item in dataListRedacktor){
                                 titleStartRedacktor = item.startNechet
                                 piketStartRedacktor = item.picketStartNechet
@@ -783,7 +791,6 @@ class MyLocationServiceRecording : Service() {
                                 // Конец прибавления метража
 
                             }
-                            myDbManagerRedacktor.closeDb()
                         }
 
                     } else {
@@ -791,159 +798,19 @@ class MyLocationServiceRecording : Service() {
                         distance2Recording += update.distanceMeters
                         distance3Recording += update.distanceMeters
 
-                        CoroutineScope(Dispatchers.IO).launch {
-                            calculationKmChet()
-                        }
+                        calculationKmChet()
 
-                        CoroutineScope(Dispatchers.Main).launch {
-                            myDbManagerRedacktor = MyDbManagerRedacktor(applicationContext)
-                            myDbManagerRedacktor.openDb()
-                            val dataListRedacktor = myDbManagerRedacktor.readDbDataRedacktorChet()
+                        recordingScope.launch {
+                            val dataListRedacktor = readRecordingCorrections { readDbDataRedacktorChet() }
                             for (item in dataListRedacktor){
                                 titleStartRedacktor = item.startChet
                                 piketStartRedacktor = item.picketStartChet
 
                                 // Начало расчёта начала отнимания или прибавления метража по киллометро
 
-                                var z = 1001
-                                var kms = 2
-                                val pkc = 1
-
-                                while (z < 9999999){
-                                    z += 1000
-                                    kms += 1
-
-                                    if (titleStartRedacktor == kms && piketStartRedacktor == pkc){
-                                        faktNachKmRedacktor = z
-                                        piketNachKmRedacktor = pkc
-                                    }
-                                }
-
-                                var z1 = 1101
-                                var kms1 = 2
-                                val pkc1 = 2
-
-                                while (z1 < 9999999){
-                                    z1 += 1000
-                                    kms1 += 1
-
-                                    if (titleStartRedacktor == kms1 && piketStartRedacktor == pkc1){
-                                        faktNachKmRedacktor = z1
-                                        piketNachKmRedacktor = pkc1
-                                    }
-                                }
-
-                                var z2 = 1201
-                                var kms2 = 2
-                                val pkc2 = 3
-
-                                while (z2 < 9999999){
-                                    z2 += 1000
-                                    kms2 += 1
-
-                                    if (titleStartRedacktor == kms2 && piketStartRedacktor == pkc2){
-                                        faktNachKmRedacktor = z2
-                                        piketNachKmRedacktor = pkc2
-                                    }
-                                }
-
-                                var z3 = 1301
-                                var kms3 = 2
-                                val pkc3 = 4
-
-                                while (z3 < 9999999){
-                                    z3 += 1000
-                                    kms3 += 1
-
-                                    if (titleStartRedacktor == kms3 && piketStartRedacktor == pkc3){
-                                        faktNachKmRedacktor = z3
-                                        piketNachKmRedacktor = pkc3
-                                    }
-                                }
-
-                                var z4 = 1401
-                                var kms4 = 2
-                                val pkc4 = 5
-
-                                while (z4 < 9999999){
-                                    z4 += 1000
-                                    kms4 += 1
-
-                                    if (titleStartRedacktor == kms4 && piketStartRedacktor == pkc4){
-                                        faktNachKmRedacktor = z4
-                                        piketNachKmRedacktor = pkc4
-                                    }
-                                }
-
-                                var z5 = 1501
-                                var kms5 = 2
-                                val pkc5 = 6
-
-                                while (z5 < 9999999){
-                                    z5 += 1000
-                                    kms5 += 1
-
-                                    if (titleStartRedacktor == kms5 && piketStartRedacktor == pkc5){
-                                        faktNachKmRedacktor = z5
-                                        piketNachKmRedacktor = pkc5
-                                    }
-                                }
-
-                                var z6 = 1601
-                                var kms6 = 2
-                                val pkc6 = 7
-
-                                while (z6 < 9999999){
-                                    z6 += 1000
-                                    kms6 += 1
-
-                                    if (titleStartRedacktor == kms6 && piketStartRedacktor == pkc6){
-                                        faktNachKmRedacktor = z6
-                                        piketNachKmRedacktor = pkc6
-                                    }
-                                }
-
-                                var z7 = 1701
-                                var kms7 = 2
-                                val pkc7 = 8
-
-                                while (z7 < 9999999){
-                                    z7 += 1000
-                                    kms7 += 1
-
-                                    if (titleStartRedacktor == kms7 && piketStartRedacktor == pkc7){
-                                        faktNachKmRedacktor = z7
-                                        piketNachKmRedacktor = pkc7
-                                    }
-                                }
-
-                                var z8 = 1801
-                                var kms8 = 2
-                                val pkc8 = 9
-
-                                while (z8 < 9999999){
-                                    z8 += 1000
-                                    kms8 += 1
-
-                                    if (titleStartRedacktor == kms8 && piketStartRedacktor == pkc8){
-                                        faktNachKmRedacktor = z8
-                                        piketNachKmRedacktor = pkc8
-                                    }
-                                }
-
-                                var z9 = 1901
-                                var kms9 = 2
-                                val pkc9 = 10
-
-                                while (z9 < 9999999){
-                                    z9 += 1000
-                                    kms9 += 1
-
-                                    if (titleStartRedacktor == kms9 && piketStartRedacktor == pkc9){
-                                        faktNachKmRedacktor = z9
-                                        piketNachKmRedacktor = pkc9
-                                    }
-                                }
+                                if (titleStartRedacktor !in 1..10000 || piketStartRedacktor !in 1..10) continue
+                                faktNachKmRedacktor = EvenRoutePicket(titleStartRedacktor, piketStartRedacktor).start
+                                piketNachKmRedacktor = piketStartRedacktor
 
                                 // Конец расчёта начала отнимания или прибавления метража по киллометро
 
@@ -1413,7 +1280,6 @@ class MyLocationServiceRecording : Service() {
 
                                 // Конец прибавления метража
                             }
-                            myDbManagerRedacktor.closeDb()
                         }
 
                     }
@@ -1440,6 +1306,17 @@ class MyLocationServiceRecording : Service() {
             }
         }
     }
+
+    private suspend fun <T> readRecordingCorrections(read: suspend MyDbManagerRedacktor.() -> T): T =
+        withContext(Dispatchers.IO) {
+            val database = MyDbManagerRedacktor(applicationContext)
+            database.openDb()
+            try {
+                database.read()
+            } finally {
+                database.closeDb()
+            }
+        }
 
     private fun sendLocDataRecording(locModel: LocationModelRecording){
         val i = Intent(LOC_MODEL_INTENT_RECORDING)
@@ -1675,151 +1552,12 @@ class MyLocationServiceRecording : Service() {
         }
     }
 
-    private suspend fun calculationKmChet() = withContext(Dispatchers.IO){
-        var q = 1001
-        var q1 = 1101
-        var q2 = 1201
-        var q3 = 1301
-        var q4 = 1401
-        var q5 = 1501
-        var q6 = 1601
-        var q7 = 1701
-        var q8 = 1801
-        var q9 = 1901
-
-        var w = 1099
-        var w1 = 1199
-        var w2 = 1299
-        var w3 = 1399
-        var w4 = 1499
-        var w5 = 1599
-        var w6 = 1699
-        var w7 = 1799
-        var w8 = 1899
-        var w9 = 1999
-
-        var qkm = 2
-        var wkm = 2
-
-        var qpk = 1
-        var wpk = 1
-
-        while (q < 9999999) {
-            q += 1000
-            q1 += 1000
-            q2 += 1000
-            q3 += 1000
-            q4 += 1000
-            q5 += 1000
-            q6 += 1000
-            q7 += 1000
-            q8 += 1000
-            q9 += 1000
-
-            w += 1000
-            w1 += 1000
-            w2 += 1000
-            w3 += 1000
-            w4 += 1000
-            w5 += 1000
-            w6 += 1000
-            w7 += 1000
-            w8 += 1000
-            w9 += 1000
-
-            qkm += 1
-            wkm += 1
-
-            if (distance1Recording >= q && distance1Recording <= w){
-                qpk = 1
-                kmDistance = qkm
-                pkDistance = qpk
-
-                faktStartKm = q
-                faktFinishKm = w
-            }
-
-            if (distance1Recording >= q1 && distance1Recording <= w1){
-                qpk = 2
-                kmDistance = qkm
-                pkDistance = qpk
-
-                faktStartKm = q1
-                faktFinishKm = w1
-            }
-
-            if (distance1Recording >= q2 && distance1Recording <= w2){
-                qpk = 3
-                kmDistance = qkm
-                pkDistance = qpk
-
-                faktStartKm = q2
-                faktFinishKm = w2
-            }
-
-            if (distance1Recording >= q3 && distance1Recording <= w3){
-                qpk = 4
-                kmDistance = qkm
-                pkDistance = qpk
-
-                faktStartKm = q3
-                faktFinishKm = w3
-            }
-
-            if (distance1Recording >= q4 && distance1Recording <= w4){
-                qpk = 5
-                kmDistance = qkm
-                pkDistance = qpk
-
-                faktStartKm = q4
-                faktFinishKm = w4
-            }
-
-            if (distance1Recording >= q5 && distance1Recording <= w5){
-                qpk = 6
-                kmDistance = qkm
-                pkDistance = qpk
-
-                faktStartKm = q5
-                faktFinishKm = w5
-            }
-
-            if (distance1Recording >= q6 && distance1Recording <= w6){
-                qpk = 7
-                kmDistance = qkm
-                pkDistance = qpk
-
-                faktStartKm = q6
-                faktFinishKm = w6
-            }
-
-            if (distance1Recording >= q7 && distance1Recording <= w7){
-                qpk = 8
-                kmDistance = qkm
-                pkDistance = qpk
-
-                faktStartKm = q7
-                faktFinishKm = w7
-            }
-
-            if (distance1Recording >= q8 && distance1Recording <= w8){
-                qpk = 9
-                kmDistance = qkm
-                pkDistance = qpk
-
-                faktStartKm = q8
-                faktFinishKm = w8
-            }
-
-            if (distance1Recording >= q9 && distance1Recording <= w9){
-                qpk = 10
-                kmDistance = qkm
-                pkDistance = qpk
-
-                faktStartKm = q9
-                faktFinishKm = w9
-            }
-        }
+    private fun calculationKmChet() {
+        val picket = EvenRoutePicket.at(distance1Recording) ?: return
+        kmDistance = picket.kilometer
+        pkDistance = picket.picket
+        faktStartKm = picket.start
+        faktFinishKm = picket.end
     }
 
     companion object{

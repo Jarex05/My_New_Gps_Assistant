@@ -8,31 +8,44 @@ import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.ByteArrayInputStream
 import java.io.EOFException
+import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.zip.InflaterInputStream
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipException
+import java.util.zip.ZipFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 // # Кодекс: собираем переменные фразы из записей Богдана и воспроизводим их без системного TTS.
 internal class OfflineLimitationVoice(private val context: Context) {
-    private var fragments: Map<String, ByteArray>? = null
+    private var fragments: BogdanPcmCache? = null
     private var pending: Playback? = null
     private var generation = 0
 
     private class Playback(val track: AudioTrack, val result: CompletableDeferred<Boolean>)
 
+    suspend fun prepare() {
+        try {
+            withContext(Dispatchers.IO) { openFragmentArchive().close() }
+        } catch (e: IOException) {
+            Log.w(TAG, "Не удалось подготовить банк озвучивания", e)
+        }
+    }
+
     suspend fun speak(text: String, kilometer: Int? = null): Boolean {
         stop()
         val request = generation
         return try {
-            val cached = fragments
-            val bank = cached ?: withContext(Dispatchers.IO) { readFragments() }
+            val cache = fragments ?: BogdanPcmCache().also { fragments = it }
             val continuous = if (kilometer != null && usesContinuousKilometer(kilometer)) {
                 val phrase = spokenKilometer(kilometer)
                 if (text.contains(phrase, ignoreCase = true)) {
@@ -45,11 +58,10 @@ internal class OfflineLimitationVoice(private val context: Context) {
                     }
                 } else null
             } else null
-            val pcm = withContext(Dispatchers.Default) {
-                renderBogdanSpeech(text, bank, continuous)
+            val pcm = withContext(Dispatchers.IO) {
+                openFragmentArchive().use { archive -> cache.render(text, archive, continuous) }
             }
             if (request != generation || pcm.isEmpty()) return false
-            fragments = bank
             play(pcm)
         } catch (e: CancellationException) {
             throw e
@@ -59,16 +71,43 @@ internal class OfflineLimitationVoice(private val context: Context) {
         }
     }
 
-    private fun readFragments(): Map<String, ByteArray> =
-        ZipInputStream(context.assets.open("bogdan_navigation_pcm.zip").buffered()).use { archive ->
-            buildMap {
-                while (true) {
-                    val entry = archive.nextEntry ?: break
-                    if (!entry.isDirectory) put(entry.name, archive.readBytes())
-                    archive.closeEntry()
-                }
+    // # Кодекс: копируем исходный ZIP на диск, чтобы читать отдельные записи по индексу.
+    private suspend fun openFragmentArchive(): ZipFile = archiveLock.withLock {
+        val apk = File(context.applicationInfo.sourceDir)
+        val name = "bogdan-pcm-${apk.lastModified()}-${apk.length()}.zip"
+        val cached = File(context.cacheDir, name)
+        if (cached.isFile) {
+            try {
+                return@withLock ZipFile(cached)
+            } catch (_: ZipException) {
+                cached.delete()
             }
         }
+        val staging = File.createTempFile("bogdan-pcm-", ".tmp", context.cacheDir)
+        try {
+            val job = currentCoroutineContext()
+            context.assets.open("bogdan_navigation_pcm.zip").use { input ->
+                staging.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        job.ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+            job.ensureActive()
+            if (!staging.renameTo(cached)) throw IOException("Не удалось сохранить банк озвучивания")
+            val archive = ZipFile(cached)
+            context.cacheDir.listFiles()?.forEach { old ->
+                if (old != cached && old.name.startsWith("bogdan-pcm-") && old.extension == "zip") old.delete()
+            }
+            archive
+        } finally {
+            staging.delete()
+        }
+    }
 
     private suspend fun play(pcm: ByteArray): Boolean {
         val frames = pcm.size / 2
@@ -128,6 +167,7 @@ internal class OfflineLimitationVoice(private val context: Context) {
 
     private companion object {
         const val TAG = "OfflineLimitationVoice"
+        val archiveLock = Mutex()
     }
 }
 
@@ -168,6 +208,13 @@ internal fun renderBogdanSpeech(
     text: String,
     fragments: Map<String, ByteArray>,
     continuousKilometer: Pair<String, ByteArray>? = null
+): ByteArray = renderBogdanSpeech(text, fragments.keys, continuousKilometer, fragments::getValue)
+
+internal fun renderBogdanSpeech(
+    text: String,
+    fragmentNames: Set<String>,
+    continuousKilometer: Pair<String, ByteArray>?,
+    readFragment: (String) -> ByteArray,
 ): ByteArray {
     if (text.any(Char::isDigit)) throw IOException("Все числа в озвучке должны быть записаны словами")
     val tokens = spokenToken.findAll(text.lowercase(Locale.ROOT)).map { it.value }.toList()
@@ -178,7 +225,7 @@ internal fun renderBogdanSpeech(
     val locationEnd = if (locationStart >= 0) tokens.indexOf("пикете") else -1
     val continuousWords = continuousKilometer?.first?.split(' ').orEmpty()
     val continuousStart = tokens.indexOf("километре") + 1 - continuousWords.size
-    val maxWords = fragments.keys.maxOfOrNull { key -> key.count { it == ' ' } + 1 } ?: return byteArrayOf()
+    val maxWords = fragmentNames.maxOfOrNull { key -> key.count { it == ' ' } + 1 } ?: return byteArrayOf()
     val output = ByteArrayOutputStream()
     var index = 0
     while (index < tokens.size) {
@@ -206,10 +253,10 @@ internal fun renderBogdanSpeech(
         val beforeKilometer = continuousKilometer != null && index < continuousStart
         val remaining = minOf(tokens.size - index, maxWords, if (beforeKilometer) continuousStart - index else maxWords)
         val count = if (wholeKilometer) continuousWords.size else (remaining downTo 1).firstOrNull {
-            tokens.subList(index, index + it).joinToString(" ") in fragments
+            tokens.subList(index, index + it).joinToString(" ") in fragmentNames
         } ?: throw IOException("Нет фрагмента озвучки: $word")
         val pcm = if (wholeKilometer) checkNotNull(continuousKilometer).second
-            else fragments.getValue(tokens.subList(index, index + count).joinToString(" "))
+            else readFragment(tokens.subList(index, index + count).joinToString(" "))
         val next = index + count
         val joinsLocation = next in locationStart..locationEnd
         // # Кодекс: убираем тишину на стыках слов внутри адреса, сохраняя межфразовые паузы.
