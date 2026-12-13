@@ -12,13 +12,16 @@ import android.widget.Spinner
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateBrakeNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.brake.add.AddBrakeFragmentChet.ListKmAndPk
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 import kotlin.text.ifEmpty
 import java.util.Locale
@@ -52,11 +55,11 @@ class UpdateBrakeFragmentNechet : Fragment() {
         switchCheck = binding.editBrakeNechetUpdate.text.toString()
         Log.d("MyLog", "switchCheck: $switchCheck")
 
-        binding.fbUpdateCancelBrakeNechet.setOnClickListener {
+        binding.fbUpdateCancelBrakeNechet.onEditorClick(R.id.updateBrakeFragmentNechet) {
             findNavController().navigate(R.id.action_updateBrakeFragmentNechet_to_listBrakeFragmentNechet)
         }
 
-        binding.fbUpdateSaveBrakeNechet.setOnClickListener {
+        binding.fbUpdateSaveBrakeNechet.onEditorClick(R.id.updateBrakeFragmentNechet) {
             updateNechet()
         }
 
@@ -86,19 +89,20 @@ class UpdateBrakeFragmentNechet : Fragment() {
             }
         }
 
-        CoroutineScope(Dispatchers.Main).launch {
-
-            for (a in myDbManagerBrake.readDbDataBrakeNechet()) {
-                listKmPk.add(ListKmAndPk(a.startNechet, a.picketStartNechet, a.fieldNechetCustom))
-            }
-        }
-
         return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         init(view)
+        myDbManagerBrake.openDb()
+        closeAfterViewJobs(myDbManagerBrake::closeDb)
+        listKmPk.clear()
+        viewLifecycleOwner.lifecycleScope.launch {
+            for (a in myDbManagerBrake.readDbDataBrakeNechet()) {
+                listKmPk.add(ListKmAndPk(a.startNechet, a.picketStartNechet, a.fieldNechetCustom))
+            }
+        }
     }
 
     data class ListKmAndPk(val km: Int,
@@ -113,15 +117,20 @@ class UpdateBrakeFragmentNechet : Fragment() {
         myDbManagerBrake = MyDbManagerBrake(v.context)
     }
 
-    override fun onResume() {
-        super.onResume()
-        myDbManagerBrake.openDb()
-    }
-
     private fun updateNechet() {
         val startKm = (binding.edUpdateStartBrakeNechet.text.ifEmpty{ 0 }.toString()).toInt()
         val startPk = (binding.edUpdatePkStartBrakeNechet.text.ifEmpty{ 0 }.toString()).toInt()
         val textSpinner = textSpinner
+
+        if (saveOnMeasuredRoute(
+                WarningAddress(startKm, startPk),
+                oddDirection = true,
+                previous = args.itemBrakeNechet.warningRoute,
+            ) { route ->
+                myDbManagerBrake.updateDbDataBrakeNechet(startKm, startPk, textSpinner, args.itemBrakeNechet.idNechet, warningRoute = route)
+                findNavController().navigate(R.id.action_updateBrakeFragmentNechet_to_listBrakeFragmentNechet)
+                showToast("Сохранено")
+            }) return
 
         if (startKm != 0 && startPk != 0){
             if (startKm.toString() != "" && startPk.toString() != ""){
@@ -166,11 +175,6 @@ class UpdateBrakeFragmentNechet : Fragment() {
         } else {
             showToast("Вы не ввели значения для сохранения!")
         }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerBrake.closeDb()
     }
 
     companion object {

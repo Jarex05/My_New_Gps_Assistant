@@ -20,6 +20,12 @@ interface DaoInterface {
     // # Кодекс: Загружаем точки по идентификатору маршрута из Intent.
     @Query("SELECT geo_points FROM trackChet WHERE id = :id")
     suspend fun getTrackPoints(id: Int): String?
+
+    @Query("SELECT title FROM trackChet WHERE id = :id")
+    suspend fun getTrackTitle(id: Int): String?
+
+    @Query("SELECT * FROM trackChet WHERE id = :id")
+    suspend fun getTrack(id: Int): TrackItemChet?
     @Delete
     suspend fun deleteTrack(trackItemChet: TrackItemChet)
 }

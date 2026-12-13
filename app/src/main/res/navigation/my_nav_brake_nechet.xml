@@ -24,7 +24,8 @@
         tools:layout="@layout/fragment_add_brake_nechet" >
         <action
             android:id="@+id/action_addBrakeFragmentNechet_to_listBrakeFragmentNechet"
-            app:destination="@id/listBrakeFragmentNechet" />
+            app:destination="@id/listBrakeFragmentNechet"
+            app:popUpTo="@id/my_nav_brake_nechet" />
     </fragment>
     <fragment
         android:id="@+id/updateBrakeFragmentNechet"
@@ -33,7 +34,8 @@
         tools:layout="@layout/fragment_update_brake_nechet" >
         <action
             android:id="@+id/action_updateBrakeFragmentNechet_to_listBrakeFragmentNechet"
-            app:destination="@id/listBrakeFragmentNechet" />
+            app:destination="@id/listBrakeFragmentNechet"
+            app:popUpTo="@id/my_nav_brake_nechet" />
         <argument
             android:name="item_brake_nechet"
             app:argType="com.mikhail_ryumkin_r.my_gps_assistant.db.brake.ListItemBrakeNechet" />

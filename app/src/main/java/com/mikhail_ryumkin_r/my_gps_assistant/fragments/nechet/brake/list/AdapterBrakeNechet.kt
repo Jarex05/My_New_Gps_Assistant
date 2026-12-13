@@ -9,6 +9,7 @@ import androidx.navigation.findNavController
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemBrakeNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.ListItemBrakeNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
@@ -40,7 +41,7 @@ class AdapterBrakeNechet(listMain: ArrayList<ListItemBrakeNechet>, listBrakeFrag
                         .getString("color_brake_key", "#FF009EDA")))
             }
 
-            idItemLayoutBrakeNechet.setOnClickListener {
+            idItemLayoutBrakeNechet.onEditorClick(R.id.listBrakeFragmentNechet) {
                 val action = ListBrakeFragmentNechetDirections.actionListBrakeFragmentNechetToUpdateBrakeFragmentNechet(item)
                 idItemLayoutBrakeNechet.findNavController().navigate(action)
             }
@@ -70,9 +71,9 @@ class AdapterBrakeNechet(listMain: ArrayList<ListItemBrakeNechet>, listBrakeFrag
     }
 
     fun removeItemBrakeNechet(pos: Int, dbManagerBrake: MyDbManagerBrake){
+        if (pos !in listArray.indices) return
         dbManagerBrake.deleteDbDataBrakeNechet(listArray[pos].idNechet)
         listArray.removeAt(pos)
-        notifyItemRangeChanged(0, listArray.size)
         notifyItemRemoved(pos)
     }
 }

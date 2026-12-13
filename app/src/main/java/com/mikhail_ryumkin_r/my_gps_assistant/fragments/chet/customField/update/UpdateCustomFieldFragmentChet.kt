@@ -12,13 +12,16 @@ import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateCustomFieldChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.customField.add.AddCustomFieldFragmentChet.ListKmAndPk
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -46,11 +49,11 @@ class UpdateCustomFieldFragmentChet : Fragment() {
         binding.edUpdatePkStartCustomFieldChet.setText(String.format(Locale.ROOT, "%d", args.itemCustomFieldChet.picketStartChetCustom))
         binding.editUpdateCustomFieldChet.setText(args.itemCustomFieldChet.fieldChetCustom)
 
-        binding.fbUpdateCancelCustomFieldChet.setOnClickListener {
+        binding.fbUpdateCancelCustomFieldChet.onEditorClick(R.id.updateCustomFieldFragmentChet) {
             findNavController().navigate(R.id.action_updateCustomFieldFragmentChet_to_listCustomFieldFragmentChet)
         }
 
-        binding.fbUpdateSaveCustomFieldChet.setOnClickListener {
+        binding.fbUpdateSaveCustomFieldChet.onEditorClick(R.id.updateCustomFieldFragmentChet) {
             updateChet()
         }
 
@@ -80,13 +83,6 @@ class UpdateCustomFieldFragmentChet : Fragment() {
             }
         }
 
-        CoroutineScope(Dispatchers.Main).launch {
-
-            for (a in myDbManagerCustomField.readDbDataCustomFieldChet()) {
-                listKmPk.add(ListKmAndPk(a.startChetCustom, a.picketStartChetCustom, a.fieldChetCustom))
-            }
-        }
-
         return binding.root
     }
 
@@ -94,6 +90,14 @@ class UpdateCustomFieldFragmentChet : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         init(view)
+        myDbManagerCustomField.openDb()
+        closeAfterViewJobs(myDbManagerCustomField::closeDb)
+        listKmPk.clear()
+        viewLifecycleOwner.lifecycleScope.launch {
+            for (a in myDbManagerCustomField.readDbDataCustomFieldChet()) {
+                listKmPk.add(ListKmAndPk(a.startChetCustom, a.picketStartChetCustom, a.fieldChetCustom))
+            }
+        }
     }
 
     data class ListKmAndPk(val km: Int,
@@ -108,15 +112,20 @@ class UpdateCustomFieldFragmentChet : Fragment() {
         myDbManagerCustomField = MyDbManagerCustomField(v.context)
     }
 
-    override fun onResume() {
-        super.onResume()
-        myDbManagerCustomField.openDb()
-    }
-
     private fun updateChet() {
         val startKm = (binding.edUpdateStartCustomFieldChet.text.ifEmpty{ 0 }.toString()).toInt()
         val startPk = (binding.edUpdatePkStartCustomFieldChet.text.ifEmpty{ 0 }.toString()).toInt()
         val customField = textSpinner
+
+        if (saveOnMeasuredRoute(
+                WarningAddress(startKm, startPk),
+                oddDirection = false,
+                previous = args.itemCustomFieldChet.warningRoute,
+            ) { route ->
+                myDbManagerCustomField.updateDbDataCustomFieldChet(startKm, startPk, customField, args.itemCustomFieldChet.idChetCustom, warningRoute = route)
+                findNavController().navigate(R.id.action_updateCustomFieldFragmentChet_to_listCustomFieldFragmentChet)
+                showToast("Сохранено")
+            }) return
 
         if (startKm != 0 && startPk != 0){
             if (startKm.toString() != "" && startPk.toString() != ""){
@@ -161,11 +170,6 @@ class UpdateCustomFieldFragmentChet : Fragment() {
         } else {
             showToast("Вы не ввели значения для сохранения!")
         }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerCustomField.closeDb()
     }
 
     companion object {

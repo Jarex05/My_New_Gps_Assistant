@@ -216,6 +216,7 @@
     <string name="navigation_restored_waiting">Навигация перезапущена. Ожидание GPS</string>
     <string name="navigation_gps_lost">Потерян сигнал GPS. Предупреждения приостановлены</string>
     <string name="navigation_gps_disabled">Геолокация выключена. Предупреждения приостановлены</string>
+    <string name="gps_start_failed">Не удалось запустить GPS. Проверьте доступ к геолокации и повторите запуск.</string>
     <string name="navigation_gps_no_permission">Требуется доступ к точной геолокации</string>
     <!-- # Кодекс: переключатель нового сценария озвучивания за два километра. -->
     <string name="detailed_advance_warning">Подробное предупреждение за 2 км</string>
@@ -265,4 +266,10 @@
     <string name="mileage_wrong_route">Поправки для «%1$s». Проверьте выбранный маршрут и версию карты.</string>
     <string name="mileage_import_conflict">Отметки из файла противоречат сохранённым. Поправки не изменились.</string>
     <string name="mileage_import_success">Добавлено отметок: %1$d. Уже есть на этих местах: %2$d.</string>
+    <item type="id" name="warning_save_running" />
+    <string name="warning_choose_section">На каком участке сохранить предупреждение?</string>
+    <string name="warning_address_invalid">Проверьте километр и пикет предупреждения.</string>
+    <string name="warning_address_absent">Этот адрес или порядок границ отсутствует на выбранном маршруте.</string>
+    <string name="warning_route_unavailable">Не удалось проверить предупреждение по выбранному маршруту.</string>
+    <string name="warning_unresolved">Уточните участок для сохранённых предупреждений (%1$d).</string>
 </resources>

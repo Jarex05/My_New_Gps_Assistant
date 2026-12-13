@@ -58,7 +58,6 @@ import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.checkPermission
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import com.mikhail_ryumkin_r.my_gps_assistant.BuildConfig
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -419,14 +418,12 @@ class HomeFragment : Fragment() {
         return OnClickListener {
             when(it.id) {
                 R.id.fStartStop -> startStopService()
-                R.id.fCenter -> CoroutineScope(Dispatchers.IO).launch {
-                    centerLocation()
-                }
+                R.id.fCenter -> centerLocation()
             }
         }
     }
 
-    private suspend fun centerLocation() = withContext(Dispatchers.Main){
+    private fun centerLocation() {
         if (!::mLocOverlay.isInitialized || mLocOverlay !in binding.map.overlays) getTrack()
         mLocOverlay.enableMyLocation()
         mLocOverlay.enableFollowLocation()
@@ -457,7 +454,9 @@ class HomeFragment : Fragment() {
             map.invalidate()
 
             activeLimitations.isVisible = it.listOgrFakt.isNotEmpty()
-            tvNoLimitations.isVisible = it.listOgrFakt.isEmpty()
+            tvUnresolvedRouteWarnings.isVisible = it.unresolvedRouteWarnings > 0
+            tvUnresolvedRouteWarnings.text = getString(R.string.warning_unresolved, it.unresolvedRouteWarnings)
+            tvNoLimitations.isVisible = it.listOgrFakt.isEmpty() && it.unresolvedRouteWarnings == 0
             limitationsAdapter.submitList(it.listOgrFakt)
         }
     }
@@ -472,6 +471,7 @@ class HomeFragment : Fragment() {
         limitationsAdapter.submitList(emptyList())
         activeLimitations.isVisible = false
         tvNoLimitations.isVisible = false
+        tvUnresolvedRouteWarnings.isVisible = false
         // # Кодекс: Очищаем линию маршрута на карте при сбросе состояния сервиса.
         updatePolyline(arrayListOf())
 
@@ -491,7 +491,8 @@ class HomeFragment : Fragment() {
                 requestPreciseLocation()
                 return
             }
-            isServiceRunning = true // Сначала ставим флаг
+            if (!sendRouteToService(model.currentTrack.value?.id)) return
+            isServiceRunning = true
             startLocService()
             requestNavigationNotifications()
 
@@ -507,7 +508,7 @@ class HomeFragment : Fragment() {
     }
 
     private fun checkServiceState() = with(binding) {
-        isServiceRunning = MyLocationService.isRunning
+        isServiceRunning = MyLocationService.isRunning || MyLocationService.launcher.starting
         switch = switch1
         if (isServiceRunning){
             binding.fStartStop.setImageResource(R.drawable.is_stop)
@@ -527,7 +528,6 @@ class HomeFragment : Fragment() {
     }
 
     private fun startLocService() {
-        sendRouteToService(model.currentTrack.value?.id)
         binding.fStartStop.setImageResource(R.drawable.is_stop)
         binding.map.isVisible = true
         model.currentTrack.value?.let { track ->
@@ -544,11 +544,12 @@ class HomeFragment : Fragment() {
     }
 
     // # Кодекс: Передаём идентификатор выбранного маршрута при запуске сервиса и при смене маршрута.
-    private fun sendRouteToService(routeId: Int?) {
-        val activity = requireActivity()
-        val intent = Intent(activity, MyLocationService::class.java)
-        routeId?.let { intent.putExtra(MyLocationService.EXTRA_ROUTE_ID, it) }
-        ContextCompat.startForegroundService(activity, intent)
+    private fun sendRouteToService(routeId: Int?): Boolean {
+        val started = MyLocationService.launcher.start(requireContext()) {
+            routeId?.let { putExtra(MyLocationService.EXTRA_ROUTE_ID, it) }
+        }
+        if (!started) showToast(getString(R.string.gps_start_failed))
+        return started
     }
 
     override fun onResume() {

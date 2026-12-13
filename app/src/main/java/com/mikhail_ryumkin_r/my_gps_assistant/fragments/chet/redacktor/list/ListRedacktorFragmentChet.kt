@@ -10,10 +10,11 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentListRedacktorChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.MyDbManagerRedacktor
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
@@ -28,7 +29,7 @@ class ListRedacktorFragmentChet : Fragment() {
     ): View {
         binding = FragmentListRedacktorChetBinding.inflate(inflater, container, false)
 
-        binding.fbAddRedacktorChet.setOnClickListener {
+        binding.fbAddRedacktorChet.onEditorClick(R.id.listRedacktorFragmentChet) {
             findNavController().navigate(R.id.action_listRedacktorFragmentChet_to_addRedacktorFragmentChet)
         }
 
@@ -38,11 +39,12 @@ class ListRedacktorFragmentChet : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         init(view)
+        myDbManagerRedacktor.openDb()
+        closeAfterViewJobs(myDbManagerRedacktor::closeDb)
     }
 
     override fun onResume() {
         super.onResume()
-        myDbManagerRedacktor.openDb()
         fillAdapter()
     }
 
@@ -55,14 +57,14 @@ class ListRedacktorFragmentChet : Fragment() {
     }
 
     private fun fillAdapter(){
-        CoroutineScope(Dispatchers.Main).launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             adapterRedacktorChet.updateAdapterChet(myDbManagerRedacktor.readDbDataRedacktorChet())
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerRedacktor.closeDb()
+    override fun onDestroyView() {
+        binding.rcRedacktorChet.adapter = null
+        super.onDestroyView()
     }
 
     private fun getSwapMg() : ItemTouchHelper{
@@ -76,7 +78,9 @@ class ListRedacktorFragmentChet : Fragment() {
             }
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-                adapterRedacktorChet.removeItemChet(viewHolder.adapterPosition, myDbManagerRedacktor)
+                val position = viewHolder.adapterPosition
+                if (position == RecyclerView.NO_POSITION) return
+                adapterRedacktorChet.removeItemChet(position, myDbManagerRedacktor)
             }
         })
     }

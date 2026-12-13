@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.navigation.fragment.findNavController
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentAddRedacktorNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.MyDbManagerRedacktor
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.redacktorValidationError
@@ -23,11 +24,11 @@ class AddRedacktorFragmentNechet : Fragment() {
     ): View {
         binding = FragmentAddRedacktorNechetBinding.inflate(inflater, container, false)
 
-        binding.fbSaveRedacktorNechet.setOnClickListener {
+        binding.fbSaveRedacktorNechet.onEditorClick(R.id.addRedacktorFragmentNechet) {
             onClickSave()
         }
 
-        binding.fbCancelRedacktorNechet.setOnClickListener {
+        binding.fbCancelRedacktorNechet.onEditorClick(R.id.addRedacktorFragmentNechet) {
             findNavController().navigate(R.id.action_addRedacktorFragmentNechet_to_listRedacktorFragmentNechet)
         }
 

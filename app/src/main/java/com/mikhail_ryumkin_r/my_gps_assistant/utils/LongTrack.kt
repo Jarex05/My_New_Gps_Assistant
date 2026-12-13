@@ -1,6 +1,7 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.utils
 
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.TrackItemChet
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningDistance
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -76,9 +77,19 @@ internal class LongTrack private constructor(
             return RoutePosition(
                 distance,
                 trainRouteDisplay(pointCount, pointAt, nearestIndex, latitude, longitude, oddDirection, trainLengthMeters),
+                nearestIndex,
             )
         }
     }
+
+    fun warningDistances(checkActive: () -> Unit): RouteWarningDistance =
+        DataInputStream(file.inputStream().buffered()).use { input ->
+            require(input.readInt() == MAGIC && input.readInt() == pointCount)
+            RouteWarningDistance.read(pointCount) {
+                checkActive()
+                TrackFilePoint(input.readDouble(), input.readDouble(), input.readDouble())
+            }
+        }
 
     fun mapLines(
         south: Double,

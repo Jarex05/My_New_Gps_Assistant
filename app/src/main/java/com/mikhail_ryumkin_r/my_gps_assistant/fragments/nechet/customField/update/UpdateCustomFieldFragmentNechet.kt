@@ -12,13 +12,16 @@ import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateCustomFieldNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.customField.add.AddCustomFieldFragmentNechet.ListKmAndPk
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 import kotlin.getValue
 import kotlin.text.ifEmpty
@@ -49,11 +52,11 @@ class UpdateCustomFieldFragmentNechet : Fragment() {
         binding.edUpdatePkStartCustomFieldNechet.setText(String.format(Locale.ROOT, "%d", args.itemCustomFieldNechet.picketStartNechetCustom))
         binding.editUpdateCustomFieldNechet.setText(args.itemCustomFieldNechet.fieldNechetCustom)
 
-        binding.fbUpdateCancelCustomFieldNechet.setOnClickListener {
+        binding.fbUpdateCancelCustomFieldNechet.onEditorClick(R.id.updateCustomFieldFragmentNechet) {
             findNavController().navigate(R.id.action_updateCustomFieldFragmentNechet_to_listCustomFieldFragmentNechet)
         }
 
-        binding.fbUpdateSaveCustomFieldNechet.setOnClickListener {
+        binding.fbUpdateSaveCustomFieldNechet.onEditorClick(R.id.updateCustomFieldFragmentNechet) {
             updateChet()
         }
 
@@ -83,13 +86,6 @@ class UpdateCustomFieldFragmentNechet : Fragment() {
             }
         }
 
-        CoroutineScope(Dispatchers.Main).launch {
-
-            for (a in myDbManagerCustomField.readDbDataCustomFieldNechet()) {
-                listKmPk.add(ListKmAndPk(a.startNechetCustom, a.picketStartNechetCustom, a.fieldNechetCustom))
-            }
-        }
-
         return binding.root
     }
 
@@ -97,6 +93,14 @@ class UpdateCustomFieldFragmentNechet : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         init(view)
+        myDbManagerCustomField.openDb()
+        closeAfterViewJobs(myDbManagerCustomField::closeDb)
+        listKmPk.clear()
+        viewLifecycleOwner.lifecycleScope.launch {
+            for (a in myDbManagerCustomField.readDbDataCustomFieldNechet()) {
+                listKmPk.add(ListKmAndPk(a.startNechetCustom, a.picketStartNechetCustom, a.fieldNechetCustom))
+            }
+        }
     }
 
     data class ListKmAndPk(val km: Int,
@@ -111,15 +115,20 @@ class UpdateCustomFieldFragmentNechet : Fragment() {
         myDbManagerCustomField = MyDbManagerCustomField(v.context)
     }
 
-    override fun onResume() {
-        super.onResume()
-        myDbManagerCustomField.openDb()
-    }
-
     private fun updateChet() {
         val startKm = (binding.edUpdateStartCustomFieldNechet.text.ifEmpty{ 0 }.toString()).toInt()
         val startPk = (binding.edUpdatePkStartCustomFieldNechet.text.ifEmpty{ 0 }.toString()).toInt()
         val customField = textSpinner
+
+        if (saveOnMeasuredRoute(
+                WarningAddress(startKm, startPk),
+                oddDirection = true,
+                previous = args.itemCustomFieldNechet.warningRoute,
+            ) { route ->
+                myDbManagerCustomField.updateDbDataCustomFieldNechet(startKm, startPk, customField, args.itemCustomFieldNechet.idNechetCustom, warningRoute = route)
+                findNavController().navigate(R.id.action_updateCustomFieldFragmentNechet_to_listCustomFieldFragmentNechet)
+                showToast("Сохранено")
+            }) return
 
         if (startKm != 0 && startPk != 0){
             if (startKm.toString() != "" && startPk.toString() != ""){
@@ -164,11 +173,6 @@ class UpdateCustomFieldFragmentNechet : Fragment() {
         } else {
             showToast("Вы не ввели значения для сохранения!")
         }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerCustomField.closeDb()
     }
 
     companion object {

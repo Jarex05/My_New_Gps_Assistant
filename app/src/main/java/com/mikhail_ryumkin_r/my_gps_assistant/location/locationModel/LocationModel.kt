@@ -20,6 +20,7 @@ data class LocationModel(
     val routeId: Int? = null,
     val mileageReading: MileageReading? = null,
     val mileageDisplay: MileageDisplay? = null,
+    val unresolvedRouteWarnings: Int = 0,
 ) : Serializable
 
 data class MileageReading(

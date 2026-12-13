@@ -10,10 +10,11 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentListBrakeChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
@@ -29,7 +30,7 @@ class ListBrakeFragmentChet : Fragment() {
 
         binding = FragmentListBrakeChetBinding.inflate(inflater, container, false)
 
-        binding.fbAddBrakeChet.setOnClickListener {
+        binding.fbAddBrakeChet.onEditorClick(R.id.listBrakeFragmentChet) {
             findNavController().navigate(R.id.action_listBrakeFragmentChet_to_addBrakeFragmentChet)
         }
 
@@ -39,11 +40,12 @@ class ListBrakeFragmentChet : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         init(view)
+        myDbManagerBrake.openDb()
+        closeAfterViewJobs(myDbManagerBrake::closeDb)
     }
 
     override fun onResume() {
         super.onResume()
-        myDbManagerBrake.openDb()
         fillAdapter()
     }
 
@@ -56,14 +58,14 @@ class ListBrakeFragmentChet : Fragment() {
     }
 
     private fun fillAdapter() {
-        CoroutineScope(Dispatchers.Main).launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             adapterBrakeChet.updateBrakeChet(myDbManagerBrake.readDbDataBrakeChet())
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerBrake.closeDb()
+    override fun onDestroyView() {
+        binding.rcBrakeChet.adapter = null
+        super.onDestroyView()
     }
 
     private fun getSwapMg() : ItemTouchHelper {
@@ -77,7 +79,9 @@ class ListBrakeFragmentChet : Fragment() {
             }
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-                adapterBrakeChet.removeItemBrakeChet(viewHolder.adapterPosition, myDbManagerBrake)
+                val position = viewHolder.adapterPosition
+                if (position == RecyclerView.NO_POSITION) return
+                adapterBrakeChet.removeItemBrakeChet(position, myDbManagerBrake)
             }
 
         })

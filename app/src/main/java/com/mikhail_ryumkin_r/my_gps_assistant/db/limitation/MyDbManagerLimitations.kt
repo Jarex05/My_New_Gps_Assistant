@@ -8,6 +8,10 @@ import android.provider.BaseColumns
 import androidx.core.database.sqlite.transaction
 import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbHelper
 import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbNameClass
+import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
+import com.mikhail_ryumkin_r.my_gps_assistant.db.WARNING_ROUTE_ID
+import com.mikhail_ryumkin_r.my_gps_assistant.db.putWarningRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.db.readWarningRoute
 import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Direction
 import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Limit
 import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Point
@@ -25,8 +29,9 @@ class MyDbManagerLimitations(context: Context) {
 
     // Функции для ограничения скорости четных поездов
 
-    fun insertToDbLimitationsChet(startLimitationsChet: Int, picketStartLimitationsChet: Int, finishLimitationsChet: Int, picketFinishLimitationsChet: Int, speedLimitationsChet: Int, switchAdd: Int){
+    fun insertToDbLimitationsChet(startLimitationsChet: Int, picketStartLimitationsChet: Int, finishLimitationsChet: Int, picketFinishLimitationsChet: Int, speedLimitationsChet: Int, switchAdd: Int, warningRoute: WarningRouteBinding? = null) {
         val values = ContentValues().apply {
+            putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_LIMITATIONS_CHET, startLimitationsChet)
             put(MyDbNameClass.COLUMN_PICKET_START_LIMITATIONS_CHET, picketStartLimitationsChet)
             put(MyDbNameClass.COLUMN_FINISH_LIMITATIONS_CHET, finishLimitationsChet)
@@ -56,6 +61,7 @@ class MyDbManagerLimitations(context: Context) {
             val dataSwitchAdd: Int = cursor.getInt(cursor.getColumnIndex(MyDbNameClass.COLUMN_SWITCH_LIMITATIONS_CHET))
             val dataIdLimitationsChet = cursor.getInt(cursor.getColumnIndex(BaseColumns._ID))
             val itemLimitationsChet = ListItemLimitationsChet()
+            itemLimitationsChet.warningRoute = cursor.readWarningRoute()
             itemLimitationsChet.startChet = dataStartLimitationsChet
             itemLimitationsChet.picketStartChet = dataPicketStartLimitationsChet
             itemLimitationsChet.finishChet = dataFinishLimitationsChet
@@ -71,9 +77,10 @@ class MyDbManagerLimitations(context: Context) {
         return@withContext dataListLimitationsChet
     }
 
-    fun updateDbDataLimitationsChet(startLimitationsChet: Int, picketStartLimitationsChet: Int, finishLimitationsChet: Int, picketFinishLimitationsChet: Int, speedLimitationsChet: Int, switchUpdate: Int, idLimitationsChet: Int){
+    fun updateDbDataLimitationsChet(startLimitationsChet: Int, picketStartLimitationsChet: Int, finishLimitationsChet: Int, picketFinishLimitationsChet: Int, speedLimitationsChet: Int, switchUpdate: Int, idLimitationsChet: Int, warningRoute: WarningRouteBinding? = null) {
         val selection = BaseColumns._ID + "=$idLimitationsChet"
         val values = ContentValues().apply {
+            putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_LIMITATIONS_CHET, startLimitationsChet)
             put(MyDbNameClass.COLUMN_PICKET_START_LIMITATIONS_CHET, picketStartLimitationsChet)
             put(MyDbNameClass.COLUMN_FINISH_LIMITATIONS_CHET, finishLimitationsChet)
@@ -93,8 +100,9 @@ class MyDbManagerLimitations(context: Context) {
 
     // Функции для ограничения скорости нечетных поездов
 
-    fun insertToDbLimitationsNechet(startLimitationsNechet: Int, picketStartLimitationsNechet: Int, finishLimitationsNechet: Int, picketFinishLimitationsNechet: Int, speedLimitationsNechet: Int, switchAdd: Int){
+    fun insertToDbLimitationsNechet(startLimitationsNechet: Int, picketStartLimitationsNechet: Int, finishLimitationsNechet: Int, picketFinishLimitationsNechet: Int, speedLimitationsNechet: Int, switchAdd: Int, warningRoute: WarningRouteBinding? = null) {
         val values = ContentValues().apply {
+            putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_LIMITATIONS_NECHET, startLimitationsNechet)
             put(MyDbNameClass.COLUMN_PICKET_START_LIMITATIONS_NECHET, picketStartLimitationsNechet)
             put(MyDbNameClass.COLUMN_FINISH_LIMITATIONS_NECHET, finishLimitationsNechet)
@@ -124,6 +132,7 @@ class MyDbManagerLimitations(context: Context) {
             val dataSwitchAdd: Int = cursor.getInt(cursor.getColumnIndex(MyDbNameClass.COLUMN_SWITCH_LIMITATIONS_NECHET))
             val dataIdLimitationsNechet = cursor.getInt(cursor.getColumnIndex(BaseColumns._ID))
             val itemLimitationsNechet = ListItemLimitationsNechet()
+            itemLimitationsNechet.warningRoute = cursor.readWarningRoute()
             itemLimitationsNechet.startNechet = dataStartLimitationsNechet
             itemLimitationsNechet.picketStartNechet = dataPicketStartLimitationsNechet
             itemLimitationsNechet.finishNechet = dataFinishLimitationsNechet
@@ -139,9 +148,10 @@ class MyDbManagerLimitations(context: Context) {
         return@withContext dataListLimitationsNechet
     }
 
-    fun updateDbDataLimitationsNechet(startLimitationsNechet: Int, picketStartLimitationsNechet: Int, finishLimitationsNechet: Int, picketFinishLimitationsNechet: Int, speedLimitationsNechet: Int, switchUpdate: Int, idLimitationsNechet: Int){
+    fun updateDbDataLimitationsNechet(startLimitationsNechet: Int, picketStartLimitationsNechet: Int, finishLimitationsNechet: Int, picketFinishLimitationsNechet: Int, speedLimitationsNechet: Int, switchUpdate: Int, idLimitationsNechet: Int, warningRoute: WarningRouteBinding? = null) {
         val selection = BaseColumns._ID + "=$idLimitationsNechet"
         val values = ContentValues().apply {
+            putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_LIMITATIONS_NECHET, startLimitationsNechet)
             put(MyDbNameClass.COLUMN_PICKET_START_LIMITATIONS_NECHET, picketStartLimitationsNechet)
             put(MyDbNameClass.COLUMN_FINISH_LIMITATIONS_NECHET, finishLimitationsNechet)
@@ -166,7 +176,9 @@ class MyDbManagerLimitations(context: Context) {
         withContext(Dispatchers.IO) {
             val table = if (direction == Du61Direction.EVEN) du61EvenTable else du61OddTable
             writeDu61 {
-                val existing = query(table.name, table.fields, null, null, null, null, null).use { cursor ->
+                val existing = query(
+                    table.name, table.fields, "$WARNING_ROUTE_ID IS NULL", null, null, null, null,
+                ).use { cursor ->
                     buildSet {
                         while (cursor.moveToNext()) {
                             add(Du61Limit(

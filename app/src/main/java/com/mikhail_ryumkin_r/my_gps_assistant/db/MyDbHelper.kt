@@ -18,6 +18,7 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
         db?.execSQL(MyDbNameClass.CREATE_TABLE_BRAKE_NECHET)
         db?.execSQL(MyDbNameClass.CREATE_TABLE_CUSTOM_FIELD_CHET)
         db?.execSQL(MyDbNameClass.CREATE_TABLE_CUSTOM_FIELD_NECHET)
+        db?.let(::addWarningRoutes)
     }
 
     // # Кодекс: обновляем схему без удаления сохранённых маршрутных отметок.
@@ -41,6 +42,20 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
             // # Кодекс: ручные записи сохраняются; источник добавляется как необязательная графа.
             addColumnIfMissing(db, MyDbNameClass.TABLE_NAME_LIMITATIONS_CHET, MyDbNameClass.COLUMN_LIMITATION_SOURCE)
             addColumnIfMissing(db, MyDbNameClass.TABLE_NAME_LIMITATIONS_NECHET, MyDbNameClass.COLUMN_LIMITATION_SOURCE)
+        }
+        if (oldVersion < 7 && newVersion >= 7) addWarningRoutes(db)
+    }
+
+    private fun addWarningRoutes(db: SQLiteDatabase) {
+        val tables = listOf(
+            MyDbNameClass.TABLE_NAME_LIMITATIONS_CHET, MyDbNameClass.TABLE_NAME_LIMITATIONS_NECHET,
+            MyDbNameClass.TABLE_NAME_BRAKE_CHET, MyDbNameClass.TABLE_NAME_BRAKE_NECHET,
+            MyDbNameClass.TABLE_NAME_PANTOGRAPH_CHET, MyDbNameClass.TABLE_NAME_PANTOGRAPH_NECHET,
+            MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_CHET, MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_NECHET,
+        )
+        for (table in tables) {
+            addColumnIfMissing(db, table, WARNING_ROUTE_ID)
+            addColumnIfMissing(db, table, WARNING_SECTION)
         }
     }
 

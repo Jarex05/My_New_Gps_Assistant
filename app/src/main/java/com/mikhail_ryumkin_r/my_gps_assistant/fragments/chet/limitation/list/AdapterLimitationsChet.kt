@@ -9,10 +9,9 @@ import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.navigation.findNavController
 import androidx.preference.PreferenceManager
-import androidx.recyclerview.widget.AsyncListDiffer
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemLimitationsChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
@@ -22,25 +21,6 @@ import java.util.Locale
 
 class AdapterLimitationsChet(listMain: ArrayList<ListItemLimitationsChet>, private var listLimitationsFragmentChet: ListLimitationsFragmentChet) : RecyclerView.Adapter<AdapterLimitationsChet.MyViewHolder>() {
     private var listArray = listMain
-    private val diffUtilCallback : DiffUtil.ItemCallback<ListItemLimitationsChet> = object : DiffUtil.ItemCallback<ListItemLimitationsChet>() {
-        override fun areItemsTheSame(
-            oldItem: ListItemLimitationsChet,
-            newItem: ListItemLimitationsChet
-        ): Boolean {
-            return oldItem === newItem
-        }
-
-        @SuppressLint("DiffUtilEquals")
-        override fun areContentsTheSame(
-            oldItem: ListItemLimitationsChet,
-            newItem: ListItemLimitationsChet
-        ): Boolean {
-            return oldItem == newItem
-        }
-
-    }
-
-    private val asyncListDiffer = AsyncListDiffer(this, diffUtilCallback)
 
     inner class MyViewHolder(view: View, context: ListLimitationsFragmentChet) : RecyclerView.ViewHolder(view) {
         private val binding = ItemLimitationsChetBinding.bind(view)
@@ -67,7 +47,7 @@ class AdapterLimitationsChet(listMain: ArrayList<ListItemLimitationsChet>, priva
                         .getString("color_limitation_key", "#FF009EDA")))
             }
 
-            idItemLayoutLimitationsChet.setOnClickListener {
+            idItemLayoutLimitationsChet.onEditorClick(R.id.listLimitationsFragmentChet) {
                 val action = ListLimitationsFragmentChetDirections.actionListLimitationsFragmentChetToUpdateLimitationsFragmentChet(item)
                 idItemLayoutLimitationsChet.findNavController().navigate(action)
             }
@@ -87,18 +67,18 @@ class AdapterLimitationsChet(listMain: ArrayList<ListItemLimitationsChet>, priva
         holder.setData(listArray[position])
     }
 
-//    @SuppressLint("NotifyDataSetChanged")
+    @SuppressLint("NotifyDataSetChanged")
     fun updateLimitationsChet(listItems: List<ListItemLimitationsChet>){
         listArray.clear()
         listArray.addAll(listItems)
         listArray.sortBy { it.speedChet }
         listArray.sortBy { it.picketStartChet }
         listArray.sortBy { it.startChet }
-//        notifyDataSetChanged()
-        asyncListDiffer.submitList(listItems)
+        notifyDataSetChanged()
     }
 
     fun removeItemLimitationsChet(pos: Int, dbManagerLimitations: MyDbManagerLimitations){
+        if (pos !in listArray.indices) return
         dbManagerLimitations.deleteDbDataLimitationsChet(listArray[pos].idChet)
         var idChet = 0
         var a = 0
@@ -120,7 +100,6 @@ class AdapterLimitationsChet(listMain: ArrayList<ListItemLimitationsChet>, priva
         listLimitationsFragmentChet.view?.let { SharedPref.setValueDeletePkFinish(it.context, e) }
         Log.d("MyLog153", "${listArray[pos].idChet}")
         listArray.removeAt(pos)
-        notifyItemRangeChanged(0, listArray.size)
         notifyItemRemoved(pos)
     }
 }

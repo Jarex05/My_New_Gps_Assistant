@@ -10,10 +10,11 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentListCustomFieldNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 
 class ListCustomFieldFragmentNechet : Fragment() {
@@ -28,7 +29,7 @@ class ListCustomFieldFragmentNechet : Fragment() {
 
         binding = FragmentListCustomFieldNechetBinding.inflate(inflater, container, false)
 
-        binding.fbAddCustomFieldNechet.setOnClickListener {
+        binding.fbAddCustomFieldNechet.onEditorClick(R.id.listCustomFieldFragmentNechet) {
             findNavController().navigate(R.id.action_listCustomFieldFragmentNechet_to_addCustomFieldFragmentNechet)
         }
 
@@ -38,11 +39,12 @@ class ListCustomFieldFragmentNechet : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         init(view)
+        myDbManagerCustomField.openDb()
+        closeAfterViewJobs(myDbManagerCustomField::closeDb)
     }
 
     override fun onResume() {
         super.onResume()
-        myDbManagerCustomField.openDb()
         fillAdapter()
     }
 
@@ -55,14 +57,14 @@ class ListCustomFieldFragmentNechet : Fragment() {
     }
 
     private fun fillAdapter() {
-        CoroutineScope(Dispatchers.Main).launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             adapterCustomFieldNechet.updateCustomFieldNechet(myDbManagerCustomField.readDbDataCustomFieldNechet())
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerCustomField.closeDb()
+    override fun onDestroyView() {
+        binding.rcCustomFieldNechet.adapter = null
+        super.onDestroyView()
     }
 
     private fun getSwapMg() : ItemTouchHelper {
@@ -76,7 +78,9 @@ class ListCustomFieldFragmentNechet : Fragment() {
             }
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-                adapterCustomFieldNechet.removeItemCustomFieldNechet(viewHolder.adapterPosition, myDbManagerCustomField)
+                val position = viewHolder.adapterPosition
+                if (position == RecyclerView.NO_POSITION) return
+                adapterCustomFieldNechet.removeItemCustomFieldNechet(position, myDbManagerCustomField)
             }
 
         })

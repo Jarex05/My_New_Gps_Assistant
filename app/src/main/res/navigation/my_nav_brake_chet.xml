@@ -25,7 +25,8 @@
         tools:layout="@layout/fragment_update_brake_chet" >
         <action
             android:id="@+id/action_updateBrakeFragmentChet_to_listBrakeFragmentChet"
-            app:destination="@id/listBrakeFragmentChet" />
+            app:destination="@id/listBrakeFragmentChet"
+            app:popUpTo="@id/my_nav_brake_chet" />
         <argument
             android:name="item_brake_chet"
             app:argType="com.mikhail_ryumkin_r.my_gps_assistant.db.brake.ListItemBrakeChet" />
@@ -37,6 +38,7 @@
         tools:layout="@layout/fragment_add_brake_chet" >
         <action
             android:id="@+id/action_addBrakeFragmentChet_to_listBrakeFragmentChet"
-            app:destination="@id/listBrakeFragmentChet" />
+            app:destination="@id/listBrakeFragmentChet"
+            app:popUpTo="@id/my_nav_brake_chet" />
     </fragment>
 </navigation>

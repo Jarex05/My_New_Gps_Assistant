@@ -10,11 +10,14 @@ import android.widget.ArrayAdapter
 import android.widget.Spinner
 import androidx.navigation.fragment.findNavController
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentAddBrakeChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 
 class AddBrakeFragmentChet : Fragment() {
@@ -31,11 +34,11 @@ class AddBrakeFragmentChet : Fragment() {
 
         binding = FragmentAddBrakeChetBinding.inflate(inflater, container, false)
 
-        binding.fbSaveBrakeChet.setOnClickListener {
+        binding.fbSaveBrakeChet.onEditorClick(R.id.addBrakeFragmentChet) {
             onClickSave()
         }
 
-        binding.fbCancelBrakeChet.setOnClickListener {
+        binding.fbCancelBrakeChet.onEditorClick(R.id.addBrakeFragmentChet) {
             findNavController().navigate(R.id.action_addBrakeFragmentChet_to_listBrakeFragmentChet)
         }
 
@@ -56,19 +59,20 @@ class AddBrakeFragmentChet : Fragment() {
             }
         }
 
-        CoroutineScope(Dispatchers.Main).launch {
-
-            for (a in myDbManagerBrake.readDbDataBrakeChet()) {
-                listKmPk.add(ListKmAndPk(a.startChet, a.picketStartChet))
-            }
-        }
-
         return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         init(view)
+        myDbManagerBrake.openDb()
+        closeAfterViewJobs(myDbManagerBrake::closeDb)
+        listKmPk.clear()
+        viewLifecycleOwner.lifecycleScope.launch {
+            for (a in myDbManagerBrake.readDbDataBrakeChet()) {
+                listKmPk.add(ListKmAndPk(a.startChet, a.picketStartChet))
+            }
+        }
     }
 
     data class ListKmAndPk(val km: Int,
@@ -76,11 +80,6 @@ class AddBrakeFragmentChet : Fragment() {
         override fun toString(): String {
             return super.toString()
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        myDbManagerBrake.openDb()
     }
 
     private fun init(v: View) {
@@ -92,6 +91,15 @@ class AddBrakeFragmentChet : Fragment() {
         val startKm = (binding.edStartBrakeChet.text.ifEmpty{ 0 }.toString()).toInt()
         val startPk = (binding.edPkStartBrakeChet.text.ifEmpty{ 0 }.toString()).toInt()
         val textSpinner = textSpinner
+
+        if (saveOnMeasuredRoute(
+                WarningAddress(startKm, startPk),
+                oddDirection = false,
+            ) { route ->
+                myDbManagerBrake.insertToDbBrakeChet(startKm, startPk, textSpinner, warningRoute = route)
+                findNavController().navigate(R.id.action_addBrakeFragmentChet_to_listBrakeFragmentChet)
+                showToast("Сохранено")
+            }) return
 
         if (startKm != 0 && startPk != 0){
             if (startKm.toString() != "" && startPk.toString() != ""){
@@ -140,11 +148,6 @@ class AddBrakeFragmentChet : Fragment() {
 
 //    myDbManagerBrake.insertToDbBrakeChet(startKm, startPk, textSpinner)
 //    findNavController().navigate(R.id.action_addBrakeFragmentChet_to_listBrakeFragmentChet)
-
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerBrake.closeDb()
-    }
 
     companion object {
         @JvmStatic

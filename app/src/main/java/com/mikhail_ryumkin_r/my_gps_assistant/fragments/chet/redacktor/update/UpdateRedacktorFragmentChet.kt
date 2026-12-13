@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateRedacktorChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.MyDbManagerRedacktor
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.redacktorValidationError
@@ -31,11 +32,11 @@ class UpdateRedacktorFragmentChet : Fragment() {
         binding.updateMinusRedacktorChet.setText(args.itemRedacktorChet.minusChet)
         binding.updatePlusRedacktorChet.setText(args.itemRedacktorChet.plusChet)
 
-        binding.fbUpdateCancelRedacktorChet.setOnClickListener {
+        binding.fbUpdateCancelRedacktorChet.onEditorClick(R.id.updateRedacktorFragmentChet) {
             findNavController().navigate(R.id.action_updateRedacktorFragmentChet_to_listRedacktorFragmentChet)
         }
 
-        binding.fbUpdateSaveRedacktorChet.setOnClickListener {
+        binding.fbUpdateSaveRedacktorChet.onEditorClick(R.id.updateRedacktorFragmentChet) {
             updateChet()
         }
 

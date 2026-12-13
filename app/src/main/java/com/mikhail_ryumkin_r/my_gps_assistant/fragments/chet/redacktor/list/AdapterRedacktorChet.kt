@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import androidx.navigation.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemRedacktorChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.ListItemRedacktorChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.MyDbManagerRedacktor
@@ -25,7 +26,7 @@ class AdapterRedacktorChet(listMain: ArrayList<ListItemRedacktorChet>, private v
             minusItemRedactorChet.text = item.minusChet
             plusItemRedacktorChet.text = item.plusChet
 
-            idItemLayoutRedacktorChet.setOnClickListener {
+            idItemLayoutRedacktorChet.onEditorClick(R.id.listRedacktorFragmentChet) {
                 val action = ListRedacktorFragmentChetDirections.actionListRedacktorFragmentChetToUpdateRedacktorFragmentChet(item)
                 idItemLayoutRedacktorChet.findNavController().navigate(action)
             }
@@ -56,9 +57,9 @@ class AdapterRedacktorChet(listMain: ArrayList<ListItemRedacktorChet>, private v
     }
 
     fun removeItemChet(pos: Int, dbManagerRedacktor: MyDbManagerRedacktor){
+        if (pos !in listArray.indices) return
         dbManagerRedacktor.deleteDbDataRedactorChet(listArray[pos].idChet)
         listArray.removeAt(pos)
-        notifyItemRangeChanged(0, listArray.size)
         notifyItemRemoved(pos)
     }
 }

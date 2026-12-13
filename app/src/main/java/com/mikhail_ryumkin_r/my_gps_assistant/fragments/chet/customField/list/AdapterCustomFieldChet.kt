@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import androidx.navigation.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemCustomFieldChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.ListItemCustomFieldChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
@@ -27,7 +28,7 @@ class AdapterCustomFieldChet(listMain: ArrayList<ListItemCustomFieldChet>, listC
             pkStartItemCustomFieldChet.text = String.format(Locale.ROOT, "%d", item.picketStartChetCustom)
             tvCustomFieldChet.text = item.fieldChetCustom
 
-            idItemLayoutCustomFieldChet.setOnClickListener {
+            idItemLayoutCustomFieldChet.onEditorClick(R.id.listCustomFieldFragmentChet) {
                 val action = ListCustomFieldFragmentChetDirections.actionListCustomFieldFragmentChetToUpdateCustomFieldFragmentChet(item)
                 idItemLayoutCustomFieldChet.findNavController().navigate(action)
             }
@@ -57,9 +58,9 @@ class AdapterCustomFieldChet(listMain: ArrayList<ListItemCustomFieldChet>, listC
     }
 
     fun removeItemCustomFieldChet(pos: Int, dbManagerCustomField: MyDbManagerCustomField){
+        if (pos !in listArray.indices) return
         dbManagerCustomField.deleteDbDataCustomFieldChet(listArray[pos].idChetCustom)
         listArray.removeAt(pos)
-        notifyItemRangeChanged(0, listArray.size)
         notifyItemRemoved(pos)
     }
 }

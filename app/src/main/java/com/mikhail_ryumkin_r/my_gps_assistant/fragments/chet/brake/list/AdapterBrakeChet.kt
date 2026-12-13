@@ -12,6 +12,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemBrakeChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.ListItemBrakeChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import java.util.Locale
 
 @Suppress("DEPRECATION")
@@ -40,7 +41,7 @@ class AdapterBrakeChet(listMain: ArrayList<ListItemBrakeChet>, listBrakeFragment
                         .getString("color_brake_key", "#FF009EDA")))
             }
 
-            idItemLayoutBrakeChet.setOnClickListener {
+            idItemLayoutBrakeChet.onEditorClick(R.id.listBrakeFragmentChet) {
                 val action = ListBrakeFragmentChetDirections.actionListBrakeFragmentChetToUpdateBrakeFragmentChet(item)
                 idItemLayoutBrakeChet.findNavController().navigate(action)
             }
@@ -70,9 +71,9 @@ class AdapterBrakeChet(listMain: ArrayList<ListItemBrakeChet>, listBrakeFragment
     }
 
     fun removeItemBrakeChet(pos: Int, dbManagerBrake: MyDbManagerBrake){
+        if (pos !in listArray.indices) return
         dbManagerBrake.deleteDbDataBrakeChet(listArray[pos].idChet)
         listArray.removeAt(pos)
-        notifyItemRangeChanged(0, listArray.size)
         notifyItemRemoved(pos)
     }
 }

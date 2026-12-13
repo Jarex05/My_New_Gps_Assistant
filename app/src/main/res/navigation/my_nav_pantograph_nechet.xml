@@ -23,7 +23,8 @@
         tools:layout="@layout/fragment_add_pantograph_nechet" >
         <action
             android:id="@+id/action_addPantographFragmentNechet_to_listPantographFragmentNechet"
-            app:destination="@id/listPantographFragmentNechet" />
+            app:destination="@id/listPantographFragmentNechet"
+            app:popUpTo="@id/my_nav_pantograph_nechet" />
     </fragment>
     <fragment
         android:id="@+id/updatePantographFragmentNechet"
@@ -32,7 +33,8 @@
         tools:layout="@layout/fragment_update_pantograph_nechet" >
         <action
             android:id="@+id/action_updatePantographFragmentNechet_to_listPantographFragmentNechet"
-            app:destination="@id/listPantographFragmentNechet" />
+            app:destination="@id/listPantographFragmentNechet"
+            app:popUpTo="@id/my_nav_pantograph_nechet" />
         <argument
             android:name="item_pantograph_nechet"
             app:argType="com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.ListItemPantographNechet" />

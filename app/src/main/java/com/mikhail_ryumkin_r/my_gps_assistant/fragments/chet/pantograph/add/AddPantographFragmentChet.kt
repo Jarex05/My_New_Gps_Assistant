@@ -7,12 +7,15 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.navigation.fragment.findNavController
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentAddPantographChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograph
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.brake.add.AddBrakeFragmentChet.ListKmAndPk
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 
 class AddPantographFragmentChet : Fragment() {
@@ -26,19 +29,12 @@ class AddPantographFragmentChet : Fragment() {
     ): View {
         binding = FragmentAddPantographChetBinding.inflate(inflater, container, false)
 
-        binding.fbSavePantographChet.setOnClickListener {
+        binding.fbSavePantographChet.onEditorClick(R.id.addPantographFragmentChet) {
             onClickSave()
         }
 
-        binding.fbCancelPantographChet.setOnClickListener {
+        binding.fbCancelPantographChet.onEditorClick(R.id.addPantographFragmentChet) {
             findNavController().navigate(R.id.action_addPantographFragmentChet_to_listPantographFragmentChet)
-        }
-
-        CoroutineScope(Dispatchers.Main).launch {
-
-            for (a in myDbManagerPantograph.readDbDataPantographChet()) {
-                listKmPk.add(ListKmAndPk(a.startChet, a.picketStartChet))
-            }
         }
 
         return binding.root
@@ -47,6 +43,14 @@ class AddPantographFragmentChet : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         init(view)
+        myDbManagerPantograph.openDb()
+        closeAfterViewJobs(myDbManagerPantograph::closeDb)
+        listKmPk.clear()
+        viewLifecycleOwner.lifecycleScope.launch {
+            for (a in myDbManagerPantograph.readDbDataPantographChet()) {
+                listKmPk.add(ListKmAndPk(a.startChet, a.picketStartChet))
+            }
+        }
     }
 
     data class ListKmAndPk(val km: Int,
@@ -56,11 +60,6 @@ class AddPantographFragmentChet : Fragment() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        myDbManagerPantograph.openDb()
-    }
-
     private fun init(v: View) {
         myDbManagerPantograph = MyDbManagerPantograph(v.context)
     }
@@ -68,6 +67,15 @@ class AddPantographFragmentChet : Fragment() {
     private fun onClickSave() {
         val startKm = (binding.edStartPantographChet.text.ifEmpty{ 0 }.toString()).toInt()
         val startPk = (binding.edPkStartPantographChet.text.ifEmpty{ 0 }.toString()).toInt()
+
+        if (saveOnMeasuredRoute(
+                WarningAddress(startKm, startPk),
+                oddDirection = false,
+            ) { route ->
+                myDbManagerPantograph.insertToDbPantographChet(startKm, startPk, warningRoute = route)
+                findNavController().navigate(R.id.action_addPantographFragmentChet_to_listPantographFragmentChet)
+                showToast("Сохранено")
+            }) return
 
         if (startKm != 0 && startPk != 0){
             if (startKm.toString() != "" && startPk.toString() != "" && startPk.toString() == "1" || startPk.toString() == "2" || startPk.toString() == "3" || startPk.toString() == "4" || startPk.toString() == "5" || startPk.toString() == "6" || startPk.toString() == "7" || startPk.toString() == "8" || startPk.toString() == "9" || startPk.toString() == "10"){
@@ -110,11 +118,6 @@ class AddPantographFragmentChet : Fragment() {
         } else {
             showToast("Вы не ввели значения для сохранения!")
         }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerPantograph.closeDb()
     }
 
     companion object {

@@ -10,14 +10,15 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentListBrakeChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentListCustomFieldChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.brake.list.AdapterBrakeChet
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.brake.list.ListBrakeFragmentChet
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 
 class ListCustomFieldFragmentChet : Fragment() {
@@ -32,7 +33,7 @@ class ListCustomFieldFragmentChet : Fragment() {
 
         binding = FragmentListCustomFieldChetBinding.inflate(inflater, container, false)
 
-        binding.fbAddCustomFieldChet.setOnClickListener {
+        binding.fbAddCustomFieldChet.onEditorClick(R.id.listCustomFieldFragmentChet) {
             findNavController().navigate(R.id.action_listCustomFieldFragmentChet_to_addCustomFieldFragmentChet)
         }
 
@@ -42,11 +43,12 @@ class ListCustomFieldFragmentChet : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         init(view)
+        myDbManagerCustomField.openDb()
+        closeAfterViewJobs(myDbManagerCustomField::closeDb)
     }
 
     override fun onResume() {
         super.onResume()
-        myDbManagerCustomField.openDb()
         fillAdapter()
     }
 
@@ -59,14 +61,14 @@ class ListCustomFieldFragmentChet : Fragment() {
     }
 
     private fun fillAdapter() {
-        CoroutineScope(Dispatchers.Main).launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             adapterCustomFieldChet.updateCustomFieldChet(myDbManagerCustomField.readDbDataCustomFieldChet())
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerCustomField.closeDb()
+    override fun onDestroyView() {
+        binding.rcCustomFieldChet.adapter = null
+        super.onDestroyView()
     }
 
     private fun getSwapMg() : ItemTouchHelper {
@@ -80,7 +82,9 @@ class ListCustomFieldFragmentChet : Fragment() {
             }
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-                adapterCustomFieldChet.removeItemCustomFieldChet(viewHolder.adapterPosition, myDbManagerCustomField)
+                val position = viewHolder.adapterPosition
+                if (position == RecyclerView.NO_POSITION) return
+                adapterCustomFieldChet.removeItemCustomFieldChet(position, myDbManagerCustomField)
             }
 
         })

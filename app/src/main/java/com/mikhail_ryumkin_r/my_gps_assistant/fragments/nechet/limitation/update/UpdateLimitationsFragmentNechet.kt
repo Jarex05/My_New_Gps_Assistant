@@ -9,10 +9,13 @@ import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateLimitationsNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
 import kotlin.getValue
 import kotlin.text.ifEmpty
 import java.util.Locale
@@ -54,11 +57,11 @@ class UpdateLimitationsFragmentNechet : Fragment() {
             }
         }
 
-        binding.fbUpdateCancelLimitationsNechet.setOnClickListener {
+        binding.fbUpdateCancelLimitationsNechet.onEditorClick(R.id.updateLimitationsFragmentNechet) {
             findNavController().navigate(R.id.action_updateLimitationsFragmentNechet_to_listLimitationsFragmentNechet)
         }
 
-        binding.fbUpdateSaveLimitationsNechet.setOnClickListener {
+        binding.fbUpdateSaveLimitationsNechet.onEditorClick(R.id.updateLimitationsFragmentNechet) {
             updateNechet()
         }
 
@@ -86,6 +89,24 @@ class UpdateLimitationsFragmentNechet : Fragment() {
         val finishPk = (binding.edUpdatePkFinishLimitationsNechet.text.ifEmpty{ 0 }.toString()).toInt()
         val speed = (binding.edUpdateSpeedLimitationsNechet.text.ifEmpty{ 0 }.toString()).toInt()
         val switch = (binding.editLimitationNechetUpdateSwitch.text.ifEmpty{ 0 }.toString()).toInt()
+
+        if (speed != 0 && saveOnMeasuredRoute(
+                WarningAddress(startKm, startPk),
+                oddDirection = true,
+                finish = WarningAddress(finishKm, finishPk),
+                previous = args.itemLimitationsNechet.warningRoute,
+            ) { route ->
+                myDbManagerLimitations.updateDbDataLimitationsNechet(startKm, startPk, finishKm, finishPk, speed, switch, args.itemLimitationsNechet.idNechet, warningRoute = route)
+                SharedPref.Companion.setValueNechetStart(requireActivity(), startKm)
+                SharedPref.setValueUpdateStartKm(requireActivity(), startKm)
+                SharedPref.setValueUpdateStartPk(requireActivity(), startPk)
+                SharedPref.setValueUpdateStartFinish(requireActivity(), finishKm)
+                SharedPref.setValueUpdateFinishPk(requireActivity(), finishPk)
+                SharedPref.setValueUpdateSpeed(requireActivity(), speed)
+                SharedPref.setValueUpdateId(requireActivity(), args.itemLimitationsNechet.idNechet)
+                findNavController().navigate(R.id.action_updateLimitationsFragmentNechet_to_listLimitationsFragmentNechet)
+                showToast("Сохранено!")
+            }) return
 
         if (startKm != 0 && startPk != 0 && finishKm != 0 && finishPk != 0 && speed != 0){
             if (startKm.toString() != "" && startPk.toString() != "" && finishKm.toString() != "" && finishPk.toString() != "" && speed.toString() != ""){

@@ -111,14 +111,31 @@ class MyLocationServiceRecording : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (isRunningRecording) return START_STICKY
+        val accepted = launcher.accept(intent)
+        try {
+            startNotificationRecording()
+            if (!accepted) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            if (isRunningRecording) return START_STICKY
+            startLocationUpdatesRecording()
+        } catch (e: SecurityException) {
+            return rejectRecording(startId, e)
+        } catch (e: IllegalStateException) {
+            return rejectRecording(startId, e)
+        }
         distance1Recording = SharedPref.Companion.getValueKmAddd(baseContext).toFloat()
         distance2Recording = SharedPref.Companion.getValueKmAddd(baseContext).toFloat()
         distance3Recording = SharedPref.Companion.getValueKmAddd(baseContext).toFloat()
-        startNotificationRecording()
-        startLocationUpdatesRecording()
         isRunningRecording = true
         return START_STICKY
+    }
+
+    private fun rejectRecording(startId: Int, error: RuntimeException): Int {
+        Log.w("RouteRecording", "Не удалось запустить запись", error)
+        stopSelf(startId)
+        return START_NOT_STICKY
     }
 
     override fun onCreate() {
@@ -1564,6 +1581,7 @@ class MyLocationServiceRecording : Service() {
         const val LOC_MODEL_INTENT_RECORDING = "loc_model_intent_recording"
         const val CHANNEL_ID_RECORDING_CHET = "channel_1_Recording_chet"
         const val CHANNEL_ID_RECORDING_NECHET = "channel_1_Recording_nechet"
+        internal val launcher = ForegroundLaunch(MyLocationServiceRecording::class.java)
         var isRunningRecording = false
     }
 }

@@ -1,0 +1,78 @@
+package com.mikhail_ryumkin_r.my_gps_assistant
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.database.DatabaseErrorHandler
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbNameClass
+import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
+import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
+import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class WarningRoutePersistenceTest {
+    @Test
+    fun nativeDatabaseUpgradePreservesOldWarningsAndSeparatesRepeatedPickets() = runBlocking {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val fileName = "route-test-${UUID.randomUUID()}.db"
+        val context = object : ContextWrapper(target) {
+            override fun getDatabasePath(name: String) = target.getDatabasePath(fileName)
+            override fun openOrCreateDatabase(name: String, mode: Int, factory: SQLiteDatabase.CursorFactory?) =
+                target.openOrCreateDatabase(fileName, mode, factory)
+
+            override fun openOrCreateDatabase(
+                name: String,
+                mode: Int,
+                factory: SQLiteDatabase.CursorFactory?,
+                errorHandler: DatabaseErrorHandler?,
+            ) = target.openOrCreateDatabase(fileName, mode, factory, errorHandler)
+        }
+        try {
+            context.openOrCreateDatabase(fileName, Context.MODE_PRIVATE, null).use { db ->
+                listOf(
+                    MyDbNameClass.CREATE_TABLE_LIMITATIONS_CHET, MyDbNameClass.CREATE_TABLE_LIMITATIONS_NECHET,
+                    MyDbNameClass.CREATE_TABLE_BRAKE_CHET, MyDbNameClass.CREATE_TABLE_BRAKE_NECHET,
+                    MyDbNameClass.CREATE_TABLE_PANTOGRAPH_CHET, MyDbNameClass.CREATE_TABLE_PANTOGRAPH_NECHET,
+                    MyDbNameClass.CREATE_TABLE_CUSTOM_FIELD_CHET, MyDbNameClass.CREATE_TABLE_CUSTOM_FIELD_NECHET,
+                ).forEach(db::execSQL)
+                db.execSQL(
+                    "INSERT INTO ${MyDbNameClass.TABLE_NAME_LIMITATIONS_CHET} (" +
+                        "${MyDbNameClass.COLUMN_START_LIMITATIONS_CHET}, ${MyDbNameClass.COLUMN_SPEED_LIMITATIONS_CHET}) " +
+                        "VALUES (9, 25)"
+                )
+                db.version = 6
+            }
+            val limits = MyDbManagerLimitations(context)
+            limits.openDb()
+            try {
+                val old = limits.readDbDataLimitationsChet().single()
+                assertEquals(25, old.speedChet)
+                assertNull(old.warningRoute)
+                limits.insertToDbLimitationsChet(9, 1, 9, 1, 15, 0, WarningRouteBinding(7, 0))
+                limits.insertToDbLimitationsChet(9, 1, 9, 1, 25, 0, WarningRouteBinding(7, 1))
+                val restored = limits.readDbDataLimitationsChet().mapNotNull { it.warningRoute }
+                assertEquals(setOf(WarningRouteBinding(7, 0), WarningRouteBinding(7, 1)), restored.toSet())
+            } finally {
+                limits.closeDb()
+            }
+            val brakes = MyDbManagerBrake(context)
+            brakes.openDb()
+            try {
+                brakes.insertToDbBrakeNechet(9, 1, "Проба тормозов", WarningRouteBinding(7, 1))
+                assertEquals(WarningRouteBinding(7, 1), brakes.readDbDataBrakeNechet().single().warningRoute)
+            } finally {
+                brakes.closeDb()
+            }
+        } finally {
+            target.deleteDatabase(fileName)
+        }
+    }
+}

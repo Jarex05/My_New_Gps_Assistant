@@ -6,7 +6,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-internal data class RoutePosition(val distance: Float, val train: TrainRouteDisplay)
+internal data class RoutePosition(val distance: Float, val train: TrainRouteDisplay, val pointIndex: Int = -1)
 
 internal data class TrainRouteDisplay(val points: List<TrackFilePoint>, val forwardBearing: Float?)
 

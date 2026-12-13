@@ -9,10 +9,13 @@ import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateLimitationsChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
 import kotlin.getValue
 import kotlin.text.ifEmpty
 import java.util.Locale
@@ -54,11 +57,11 @@ class UpdateLimitationsFragmentChet : Fragment() {
             }
         }
 
-        binding.fbUpdateCancelLimitationsChet.setOnClickListener {
+        binding.fbUpdateCancelLimitationsChet.onEditorClick(R.id.updateLimitationsFragmentChet) {
             findNavController().navigate(R.id.action_updateLimitationsFragmentChet_to_listLimitationsFragmentChet)
         }
 
-        binding.fbUpdateSaveLimitationsChet.setOnClickListener {
+        binding.fbUpdateSaveLimitationsChet.onEditorClick(R.id.updateLimitationsFragmentChet) {
             updateChet()
         }
 
@@ -86,6 +89,18 @@ class UpdateLimitationsFragmentChet : Fragment() {
         val finishPk = (binding.edUpdatePkFinishLimitationsChet.text.ifEmpty{ 0 }.toString()).toInt()
         val speed = (binding.edUpdateSpeedLimitationsChet.text.ifEmpty{ 0 }.toString()).toInt()
         val switch = (binding.editLimitationChetUpdateSwitch.text.ifEmpty{ 0 }.toString()).toInt()
+
+        if (speed != 0 && saveOnMeasuredRoute(
+                WarningAddress(startKm, startPk),
+                oddDirection = false,
+                finish = WarningAddress(finishKm, finishPk),
+                previous = args.itemLimitationsChet.warningRoute,
+            ) { route ->
+                myDbManagerLimitations.updateDbDataLimitationsChet(startKm, startPk, finishKm, finishPk, speed, switch, args.itemLimitationsChet.idChet, warningRoute = route)
+                SharedPref.setValueChetStart(requireActivity(), startKm)
+                findNavController().navigate(R.id.action_updateLimitationsFragmentChet_to_listLimitationsFragmentChet)
+                showToast("Сохранено!")
+            }) return
 
         if (startKm != 0 && startPk != 0 && finishKm != 0 && finishPk != 0 && speed != 0){
             if (startKm.toString() != "" && startPk.toString() != "" && finishKm.toString() != "" && finishPk.toString() != "" && speed.toString() != ""){

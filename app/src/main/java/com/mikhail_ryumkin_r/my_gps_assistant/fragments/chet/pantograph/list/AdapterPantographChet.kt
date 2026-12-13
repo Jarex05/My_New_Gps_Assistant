@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import androidx.navigation.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemPantographChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.ListItemPantographChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograph
@@ -23,7 +24,7 @@ class AdapterPantographChet(listMain: ArrayList<ListItemPantographChet>, private
             kmStartItemPantographChet.text = String.format(Locale.ROOT, "%d", item.startChet)
             pkStartItemPantographChet.text = String.format(Locale.ROOT, "%d", item.picketStartChet)
 
-            idItemLayoutPantographChet.setOnClickListener {
+            idItemLayoutPantographChet.onEditorClick(R.id.listPantographFragmentChet) {
                 val action = ListPantographFragmentChetDirections.actionListPantographFragmentChetToUpdatePantographFragmentChet(item)
                 idItemLayoutPantographChet.findNavController().navigate(action)
             }
@@ -53,9 +54,9 @@ class AdapterPantographChet(listMain: ArrayList<ListItemPantographChet>, private
     }
 
     fun removeItemPantographChet(pos: Int, dbManagerPantograph: MyDbManagerPantograph){
+        if (pos !in listArray.indices) return
         dbManagerPantograph.deleteDbDataPantographChet(listArray[pos].idChet)
         listArray.removeAt(pos)
-        notifyItemRangeChanged(0, listArray.size)
         notifyItemRemoved(pos)
     }
 }

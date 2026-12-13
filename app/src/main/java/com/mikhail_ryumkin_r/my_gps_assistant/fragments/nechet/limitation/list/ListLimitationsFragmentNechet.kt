@@ -11,11 +11,12 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentListLimitationsNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
@@ -24,15 +25,13 @@ class ListLimitationsFragmentNechet : Fragment() {
     private lateinit var myDbManagerLimitations: MyDbManagerLimitations
     private val adapterLimitationsNechet = AdapterLimitationsNechet(ArrayList(), this)
 
-    private var toIndex = 0
-
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
         binding = FragmentListLimitationsNechetBinding.inflate(inflater, container, false)
 
-        binding.fbAddLimitationsNechet.setOnClickListener {
+        binding.fbAddLimitationsNechet.onEditorClick(R.id.listLimitationsFragmentNechet) {
             findNavController().navigate(R.id.action_listLimitationsFragmentNechet_to_addLimitationsFragmentNechet)
         }
 
@@ -42,11 +41,12 @@ class ListLimitationsFragmentNechet : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         init(view)
+        myDbManagerLimitations.openDb()
+        closeAfterViewJobs(myDbManagerLimitations::closeDb)
     }
 
     override fun onResume() {
         super.onResume()
-        myDbManagerLimitations.openDb()
         fillAdapter()
     }
 
@@ -59,34 +59,19 @@ class ListLimitationsFragmentNechet : Fragment() {
     }
 
     private fun fillAdapter() {
-        CoroutineScope(Dispatchers.Main).launch {
-            adapterLimitationsNechet.updateLimitationsNechet(myDbManagerLimitations.readDbDataLimitationsNechet())
-
-            val numbers = mutableListOf<Int>()
-
-            val v = SharedPref.Companion.getValueNechetStart(requireActivity())
-
-            for (a in myDbManagerLimitations.readDbDataLimitationsNechet()) {
-                numbers.add(a.startNechet)
-                numbers.sortDescending()
-            }
-
-            var index1 = 0
-
-            numbers.forEachIndexed { index, element ->
-                index1 = element
-                if (index1 == v) {
-                    toIndex = index
-                }
-            }
-            binding.rcLimitationsNechet.scrollToPosition(toIndex)
-            SharedPref.Companion.setValueNechetStart(requireActivity(), 0)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val rows = myDbManagerLimitations.readDbDataLimitationsNechet()
+            adapterLimitationsNechet.updateLimitationsNechet(rows)
+            val target = SharedPref.getValueNechetStart(requireActivity())
+            val index = rows.map { it.startNechet }.sortedDescending().indexOf(target)
+            binding.rcLimitationsNechet.scrollToPosition(index.coerceAtLeast(0))
+            SharedPref.setValueNechetStart(requireActivity(), 0)
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerLimitations.closeDb()
+    override fun onDestroyView() {
+        binding.rcLimitationsNechet.adapter = null
+        super.onDestroyView()
     }
 
     private fun getSwapMg() : ItemTouchHelper {
@@ -100,7 +85,9 @@ class ListLimitationsFragmentNechet : Fragment() {
             }
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-                adapterLimitationsNechet.removeItemLimitationsNechet(viewHolder.adapterPosition, myDbManagerLimitations)
+                val position = viewHolder.adapterPosition
+                if (position == RecyclerView.NO_POSITION) return
+                adapterLimitationsNechet.removeItemLimitationsNechet(position, myDbManagerLimitations)
             }
 
         })

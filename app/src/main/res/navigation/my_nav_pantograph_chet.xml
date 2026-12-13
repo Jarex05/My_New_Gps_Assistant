@@ -23,7 +23,8 @@
         tools:layout="@layout/fragment_add_pantograph_chet" >
         <action
             android:id="@+id/action_addPantographFragmentChet_to_listPantographFragmentChet"
-            app:destination="@id/listPantographFragmentChet" />
+            app:destination="@id/listPantographFragmentChet"
+            app:popUpTo="@id/my_nav_pantograph_chet" />
     </fragment>
     <fragment
         android:id="@+id/updatePantographFragmentChet"
@@ -32,7 +33,8 @@
         tools:layout="@layout/fragment_update_pantograph_chet" >
         <action
             android:id="@+id/action_updatePantographFragmentChet_to_listPantographFragmentChet"
-            app:destination="@id/listPantographFragmentChet" />
+            app:destination="@id/listPantographFragmentChet"
+            app:popUpTo="@id/my_nav_pantograph_chet" />
         <argument
             android:name="item_pantograph_chet"
             app:argType="com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.ListItemPantographChet" />

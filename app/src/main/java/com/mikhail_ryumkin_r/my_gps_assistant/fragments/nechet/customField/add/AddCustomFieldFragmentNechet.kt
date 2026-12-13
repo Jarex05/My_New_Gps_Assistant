@@ -10,14 +10,17 @@ import android.widget.Spinner
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentAddCustomFieldNechetBinding
 
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.customField.add.AddCustomFieldFragmentChet.ListKmAndPk
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 import kotlin.text.ifEmpty
 
@@ -37,11 +40,11 @@ class AddCustomFieldFragmentNechet : Fragment() {
 
         binding = FragmentAddCustomFieldNechetBinding.inflate(inflater, container, false)
 
-        binding.fbSaveCustomFieldNechet.setOnClickListener {
+        binding.fbSaveCustomFieldNechet.onEditorClick(R.id.addCustomFieldFragmentNechet) {
             onClickSave()
         }
 
-        binding.fbCancelCustomFieldNechet.setOnClickListener {
+        binding.fbCancelCustomFieldNechet.onEditorClick(R.id.addCustomFieldFragmentNechet) {
             findNavController().navigate(R.id.action_addCustomFieldFragmentNechet_to_listCustomFieldFragmentNechet)
         }
 
@@ -62,19 +65,20 @@ class AddCustomFieldFragmentNechet : Fragment() {
             }
         }
 
-        CoroutineScope(Dispatchers.Main).launch {
-
-            for (a in myDbManagerCustomField.readDbDataCustomFieldNechet()) {
-                listKmPk.add(ListKmAndPk(a.startNechetCustom, a.picketStartNechetCustom))
-            }
-        }
-
         return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         init(view)
+        myDbManagerCustomField.openDb()
+        closeAfterViewJobs(myDbManagerCustomField::closeDb)
+        listKmPk.clear()
+        viewLifecycleOwner.lifecycleScope.launch {
+            for (a in myDbManagerCustomField.readDbDataCustomFieldNechet()) {
+                listKmPk.add(ListKmAndPk(a.startNechetCustom, a.picketStartNechetCustom))
+            }
+        }
     }
 
     data class ListKmAndPk(val km: Int,
@@ -82,11 +86,6 @@ class AddCustomFieldFragmentNechet : Fragment() {
         override fun toString(): String {
             return super.toString()
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        myDbManagerCustomField.openDb()
     }
 
     private fun init(v: View) {
@@ -98,6 +97,15 @@ class AddCustomFieldFragmentNechet : Fragment() {
         val startKm = (binding.edStartCustomFieldNechet.text.ifEmpty{ 0 }.toString()).toInt()
         val startPk = (binding.edPkStartCustomFieldNechet.text.ifEmpty{ 0 }.toString()).toInt()
         val customField = textSpinner
+
+        if (saveOnMeasuredRoute(
+                WarningAddress(startKm, startPk),
+                oddDirection = true,
+            ) { route ->
+                myDbManagerCustomField.insertToDbCustomFieldNechet(startKm, startPk, customField, warningRoute = route)
+                findNavController().navigate(R.id.action_addCustomFieldFragmentNechet_to_listCustomFieldFragmentNechet)
+                showToast("Сохранено")
+            }) return
 
         if (startKm != 0 && startPk != 0){
             if (startKm.toString() != "" && startPk.toString() != ""){
@@ -142,11 +150,6 @@ class AddCustomFieldFragmentNechet : Fragment() {
         } else {
             showToast("Вы не ввели значения для сохранения!")
         }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerCustomField.closeDb()
     }
 
     companion object {

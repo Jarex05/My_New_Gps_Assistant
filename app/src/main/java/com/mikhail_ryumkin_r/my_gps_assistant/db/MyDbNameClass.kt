@@ -4,7 +4,7 @@ import android.provider.BaseColumns
 
 object MyDbNameClass {
 
-    const val DATABASE_VERSION = 6
+    const val DATABASE_VERSION = 7
 
     // # Кодекс: источник импорта хранится отдельно от данных ограничения скорости.
     const val COLUMN_LIMITATION_SOURCE = "import_source"

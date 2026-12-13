@@ -9,10 +9,9 @@ import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.navigation.findNavController
 import androidx.preference.PreferenceManager
-import androidx.recyclerview.widget.AsyncListDiffer
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemLimitationsNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
@@ -22,25 +21,6 @@ import java.util.Locale
 class AdapterLimitationsNechet(listMain: ArrayList<ListItemLimitationsNechet>, private var listLimitationsFragmentNechet: ListLimitationsFragmentNechet) : RecyclerView.Adapter<AdapterLimitationsNechet.MyViewHolder>() {
     private var listArray = listMain
 
-    private val diffUtilCallback : DiffUtil.ItemCallback<ListItemLimitationsNechet> = object : DiffUtil.ItemCallback<ListItemLimitationsNechet>() {
-        override fun areItemsTheSame(
-            oldItem: ListItemLimitationsNechet,
-            newItem: ListItemLimitationsNechet
-        ): Boolean {
-            return oldItem === newItem
-        }
-
-        @SuppressLint("DiffUtilEquals")
-        override fun areContentsTheSame(
-            oldItem: ListItemLimitationsNechet,
-            newItem: ListItemLimitationsNechet
-        ): Boolean {
-            return oldItem == newItem
-        }
-
-    }
-
-    private val asyncListDiffer = AsyncListDiffer(this, diffUtilCallback)
     class MyViewHolder(view: View, context: ListLimitationsFragmentNechet) : RecyclerView.ViewHolder(view) {
         private val binding = ItemLimitationsNechetBinding.bind(view)
 
@@ -66,7 +46,7 @@ class AdapterLimitationsNechet(listMain: ArrayList<ListItemLimitationsNechet>, p
                         .getString("color_limitation_key", "#FF009EDA")))
             }
 
-            idItemLayoutLimitationsNechet.setOnClickListener {
+            idItemLayoutLimitationsNechet.onEditorClick(R.id.listLimitationsFragmentNechet) {
                 val action = ListLimitationsFragmentNechetDirections.actionListLimitationsFragmentNechetToUpdateLimitationsFragmentNechet(item)
                 idItemLayoutLimitationsNechet.findNavController().navigate(action)
             }
@@ -86,18 +66,18 @@ class AdapterLimitationsNechet(listMain: ArrayList<ListItemLimitationsNechet>, p
         holder.setData(listArray[position])
     }
 
-//    @SuppressLint("NotifyDataSetChanged")
+    @SuppressLint("NotifyDataSetChanged")
     fun updateLimitationsNechet(listItems: List<ListItemLimitationsNechet>){
         listArray.clear()
         listArray.addAll(listItems)
         listArray.sortBy { it.speedNechet }
         listArray.sortByDescending { it.picketStartNechet }
         listArray.sortByDescending { it.startNechet }
-//        notifyDataSetChanged()
-        asyncListDiffer.submitList(listItems)
+        notifyDataSetChanged()
     }
 
     fun removeItemLimitationsNechet(pos: Int, dbManagerLimitations: MyDbManagerLimitations){
+        if (pos !in listArray.indices) return
         dbManagerLimitations.deleteDbDataLimitationsNechet(listArray[pos].idNechet)
         var idNechet = 0
         var a = 0
@@ -119,7 +99,6 @@ class AdapterLimitationsNechet(listMain: ArrayList<ListItemLimitationsNechet>, p
         listLimitationsFragmentNechet.view?.let { SharedPref.setValueDeletePkFinish(it.context, e) }
         Log.d("MyLog153", "${listArray[pos].idNechet}")
         listArray.removeAt(pos)
-        notifyItemRangeChanged(0, listArray.size)
         notifyItemRemoved(pos)
     }
 }

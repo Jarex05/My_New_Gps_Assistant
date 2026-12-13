@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import androidx.navigation.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemPantographNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.ListItemPantographNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograph
@@ -23,7 +24,7 @@ class AdapterPantographNechet(listMain: ArrayList<ListItemPantographNechet>, pri
             kmStartItemPantographNechet.text = String.format(Locale.ROOT, "%d", item.startNechet)
             pkStartItemPantographNechet.text = String.format(Locale.ROOT, "%d", item.picketStartNechet)
 
-            idItemLayoutPantographNechet.setOnClickListener {
+            idItemLayoutPantographNechet.onEditorClick(R.id.listPantographFragmentNechet) {
                 val action = ListPantographFragmentNechetDirections.actionListPantographFragmentNechetToUpdatePantographFragmentNechet(item)
                 idItemLayoutPantographNechet.findNavController().navigate(action)
             }
@@ -53,9 +54,9 @@ class AdapterPantographNechet(listMain: ArrayList<ListItemPantographNechet>, pri
     }
 
     fun removeItemPantographNechet(pos: Int, dbManagerPantograph: MyDbManagerPantograph){
+        if (pos !in listArray.indices) return
         dbManagerPantograph.deleteDbDataPantographNechet(listArray[pos].idNechet)
         listArray.removeAt(pos)
-        notifyItemRangeChanged(0, listArray.size)
         notifyItemRemoved(pos)
     }
 }

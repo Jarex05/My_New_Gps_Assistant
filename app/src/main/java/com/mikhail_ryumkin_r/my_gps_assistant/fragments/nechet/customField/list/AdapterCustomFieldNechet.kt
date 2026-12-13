@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import androidx.navigation.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemCustomFieldNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.ListItemCustomFieldNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
@@ -27,7 +28,7 @@ class AdapterCustomFieldNechet(listMain: ArrayList<ListItemCustomFieldNechet>, l
             pkStartItemCustomFieldNechet.text = String.format(Locale.ROOT, "%d", item.picketStartNechetCustom)
             tvCustomFieldNechet.text = item.fieldNechetCustom
 
-            idItemLayoutCustomFieldNechet.setOnClickListener {
+            idItemLayoutCustomFieldNechet.onEditorClick(R.id.listCustomFieldFragmentNechet) {
                 val action = ListCustomFieldFragmentNechetDirections.actionListCustomFieldFragmentNechetToUpdateCustomFieldFragmentNechet(item)
                 idItemLayoutCustomFieldNechet.findNavController().navigate(action)
             }
@@ -57,9 +58,9 @@ class AdapterCustomFieldNechet(listMain: ArrayList<ListItemCustomFieldNechet>, l
     }
 
     fun removeItemCustomFieldNechet(pos: Int, dbManagerCustomField: MyDbManagerCustomField){
+        if (pos !in listArray.indices) return
         dbManagerCustomField.deleteDbDataCustomFieldNechet(listArray[pos].idNechetCustom)
         listArray.removeAt(pos)
-        notifyItemRangeChanged(0, listArray.size)
         notifyItemRemoved(pos)
     }
 }

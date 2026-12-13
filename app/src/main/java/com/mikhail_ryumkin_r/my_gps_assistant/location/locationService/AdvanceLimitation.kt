@@ -16,7 +16,9 @@ internal data class AdvanceLimitation(
     val startPicket: Int,
     val endKm: Int,
     val endPicket: Int,
-    val oddDirection: Boolean
+    val oddDirection: Boolean,
+    val measuredStart: Double? = null,
+    val measuredLength: Int? = null,
 ) {
     private val startIndex get() = (startKm - 1) * 10 + startPicket - 1
     private val endIndex get() = (endKm - 1) * 10 + endPicket - 1
@@ -24,9 +26,12 @@ internal data class AdvanceLimitation(
     fun isValid(): Boolean =
         speed in 1..999 && startKm in 1..10000 && endKm in 1..10000 &&
             startPicket in 1..10 && endPicket in 1..10 &&
-            (if (oddDirection) startIndex >= endIndex else startIndex <= endIndex)
+            (measuredStart != null || if (oddDirection) startIndex >= endIndex else startIndex <= endIndex)
 
-    fun metersAhead(position: Float): Float {
+    fun metersAhead(position: Float, measuredPosition: Double? = null): Float {
+        measuredStart?.let { start ->
+            return measuredPosition?.let { (start - it).toFloat() } ?: Float.POSITIVE_INFINITY
+        }
         val start = limitationPicketEdge(startKm, startPicket, upperEdge = oddDirection)
         return if (oddDirection) position - start else start - position
     }
@@ -38,7 +43,7 @@ internal data class AdvanceLimitation(
         continuationIndex: Int = 0
     ): AdvanceSpeechParts {
         // # Кодекс: считаем все пикеты участка, включая начальный и конечный, в обоих направлениях.
-        val length = (kotlin.math.abs(endIndex - startIndex) + 1) * 100
+        val length = measuredLength ?: (kotlin.math.abs(endIndex - startIndex) + 1) * 100
         // # Кодекс: голос Богдана получает скорость целиком словами.
         val speedText = RussianLimitationWords.measure(speed, "километр", "километра", "километров") + " в час"
         val distanceText = RussianLimitationWords.distance(length)

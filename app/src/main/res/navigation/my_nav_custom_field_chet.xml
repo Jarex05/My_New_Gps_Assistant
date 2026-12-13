@@ -24,7 +24,8 @@
         tools:layout="@layout/fragment_add_custom_field_chet" >
         <action
             android:id="@+id/action_addCustomFieldFragmentChet_to_listCustomFieldFragmentChet"
-            app:destination="@id/listCustomFieldFragmentChet" />
+            app:destination="@id/listCustomFieldFragmentChet"
+            app:popUpTo="@id/my_nav_custom_field_chet" />
     </fragment>
     <fragment
         android:id="@+id/updateCustomFieldFragmentChet"
@@ -33,7 +34,8 @@
         tools:layout="@layout/fragment_update_custom_field_chet" >
         <action
             android:id="@+id/action_updateCustomFieldFragmentChet_to_listCustomFieldFragmentChet"
-            app:destination="@id/listCustomFieldFragmentChet" />
+            app:destination="@id/listCustomFieldFragmentChet"
+            app:popUpTo="@id/my_nav_custom_field_chet" />
         <argument
             android:name="item_custom_field_chet"
             app:argType="com.mikhail_ryumkin_r.my_gps_assistant.db.customField.ListItemCustomFieldChet" />

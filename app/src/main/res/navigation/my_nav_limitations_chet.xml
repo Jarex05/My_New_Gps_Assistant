@@ -24,7 +24,8 @@
         tools:layout="@layout/fragment_add_limitations_chet" >
         <action
             android:id="@+id/action_addLimitationsFragmentChet_to_listLimitationsFragmentChet"
-            app:destination="@id/listLimitationsFragmentChet" />
+            app:destination="@id/listLimitationsFragmentChet"
+            app:popUpTo="@id/my_nav_limitations_chet" />
     </fragment>
     <fragment
         android:id="@+id/updateLimitationsFragmentChet"
@@ -33,7 +34,8 @@
         tools:layout="@layout/fragment_update_limitations_chet" >
         <action
             android:id="@+id/action_updateLimitationsFragmentChet_to_listLimitationsFragmentChet"
-            app:destination="@id/listLimitationsFragmentChet" />
+            app:destination="@id/listLimitationsFragmentChet"
+            app:popUpTo="@id/my_nav_limitations_chet" />
         <argument
             android:name="item_limitations_chet"
             app:argType="com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsChet" />

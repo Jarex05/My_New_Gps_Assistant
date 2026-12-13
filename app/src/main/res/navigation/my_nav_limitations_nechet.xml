@@ -23,7 +23,8 @@
         tools:layout="@layout/fragment_add_limitations_nechet" >
         <action
             android:id="@+id/action_addLimitationsFragmentNechet_to_listLimitationsFragmentNechet"
-            app:destination="@id/listLimitationsFragmentNechet" />
+            app:destination="@id/listLimitationsFragmentNechet"
+            app:popUpTo="@id/my_nav_limitations_nechet" />
     </fragment>
     <fragment
         android:id="@+id/updateLimitationsFragmentNechet"
@@ -32,7 +33,8 @@
         tools:layout="@layout/fragment_update_limitations_nechet" >
         <action
             android:id="@+id/action_updateLimitationsFragmentNechet_to_listLimitationsFragmentNechet"
-            app:destination="@id/listLimitationsFragmentNechet" />
+            app:destination="@id/listLimitationsFragmentNechet"
+            app:popUpTo="@id/my_nav_limitations_nechet" />
         <argument
             android:name="item_limitations_nechet"
             app:argType="com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsNechet" />

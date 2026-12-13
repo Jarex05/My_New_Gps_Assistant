@@ -48,10 +48,6 @@ import com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.customField.Custo
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.redacktor.RedacktorFragmentNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.FragmentModelMinus
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.FragmentModelPlus
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.osmdroid.config.Configuration
 //import org.osmdroid.library.BuildConfig
 import org.osmdroid.util.GeoPoint
@@ -239,15 +235,15 @@ class RecordingARouteFragment : Fragment() {
             when(it.id) {
                 R.id.fStartStopRecording -> startStopServiceRecording()
                 R.id.fCenterRecording -> centerLocationRecording()
-                R.id.savePlus -> CoroutineScope(Dispatchers.IO).launch { savePlus() }
-                R.id.saveMinus -> CoroutineScope(Dispatchers.IO).launch { saveMinus() }
+                R.id.savePlus -> savePlus()
+                R.id.saveMinus -> saveMinus()
                 R.id.bRedacktorChet -> redacktorChet()
                 R.id.bRedacktorNechet -> redacktorNechet()
             }
         }
     }
 
-    private suspend fun savePlus() = withContext(Dispatchers.Main) {
+    private fun savePlus() {
         savePlus50 = 10.0f
         val fragmentPlus = FragmentModelPlus(
             savePlus50
@@ -261,7 +257,7 @@ class RecordingARouteFragment : Fragment() {
         context?.let { LocalBroadcastManager.getInstance(it).sendBroadcast(intent) }
     }
 
-    private suspend fun saveMinus() = withContext(Dispatchers.Main) {
+    private fun saveMinus() {
         saveMinus50 = 10.0f
         val fragmentMinus = FragmentModelMinus(
             saveMinus50
@@ -318,6 +314,14 @@ class RecordingARouteFragment : Fragment() {
 
     private fun startStopServiceRecording() {
         if (!isServiceRunningRecording && !MyLocationServiceRecording.isRunningRecording){
+            if (!checkPermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                checkLocPermissionRecording()
+                return
+            }
+            if (!MyLocationServiceRecording.launcher.start(requireContext())) {
+                showToast(getString(R.string.gps_start_failed))
+                return
+            }
             isServiceRunningRecording = true
             startLocServiceRecording()
         } else {
@@ -342,7 +346,7 @@ class RecordingARouteFragment : Fragment() {
                 modelRecording.insertTrack(track.copy(title = title))
             }
 
-            activity?.stopService(Intent(activity, MyLocationServiceRecording::class.java))
+            MyLocationServiceRecording.launcher.stop(requireContext())
             binding.fStartStopRecording.setImageResource(R.drawable.is_play_recording)
 
         }
@@ -368,7 +372,8 @@ class RecordingARouteFragment : Fragment() {
     }
 
     private fun checkServiceStateRecording(){
-        isServiceRunningRecording = MyLocationServiceRecording.isRunningRecording
+        isServiceRunningRecording = MyLocationServiceRecording.isRunningRecording ||
+            MyLocationServiceRecording.launcher.starting
         switchRecording = binding.switch1Recording
         if (isServiceRunningRecording){
             binding.fStartStopRecording.setImageResource(R.drawable.is_stop_recording)
@@ -392,11 +397,6 @@ class RecordingARouteFragment : Fragment() {
         binding.tvDistanceRecording.text = getString(R.string.recording_distance, "—")
         binding.tvSpeedRecording.text = getString(R.string.recording_speed, "—")
         binding.tvSpeedRecording.contentDescription = getString(R.string.navigation_gps_waiting)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O){
-            activity?.startForegroundService(Intent(activity, MyLocationServiceRecording::class.java))
-        }else{
-            activity?.startService(Intent(activity, MyLocationServiceRecording::class.java))
-        }
         binding.fStartStopRecording.setImageResource(R.drawable.is_stop_recording)
         switchRecording.isVisible = switchRecording.isGone
         binding.mapRecording.isGone = binding.mapRecording.isVisible

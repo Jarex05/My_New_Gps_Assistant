@@ -10,10 +10,11 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentListPantographChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograph
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
@@ -28,7 +29,7 @@ class ListPantographFragmentChet : Fragment() {
     ): View {
         binding = FragmentListPantographChetBinding.inflate(inflater, container, false)
 
-        binding.fbAddPantographChet.setOnClickListener {
+        binding.fbAddPantographChet.onEditorClick(R.id.listPantographFragmentChet) {
             findNavController().navigate(R.id.action_listPantographFragmentChet_to_addPantographFragmentChet)
         }
 
@@ -38,11 +39,12 @@ class ListPantographFragmentChet : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         init(view)
+        myDbManagerPantograph.openDb()
+        closeAfterViewJobs(myDbManagerPantograph::closeDb)
     }
 
     override fun onResume() {
         super.onResume()
-        myDbManagerPantograph.openDb()
         fillAdapter()
     }
 
@@ -55,14 +57,14 @@ class ListPantographFragmentChet : Fragment() {
     }
 
     private fun fillAdapter() {
-        CoroutineScope(Dispatchers.Main).launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             adapterPantographChet.updatePantographChet(myDbManagerPantograph.readDbDataPantographChet())
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        myDbManagerPantograph.closeDb()
+    override fun onDestroyView() {
+        binding.rcPantographChet.adapter = null
+        super.onDestroyView()
     }
 
     private fun getSwapMg() : ItemTouchHelper {
@@ -77,8 +79,10 @@ class ListPantographFragmentChet : Fragment() {
             }
 
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
+                val position = viewHolder.adapterPosition
+                if (position == RecyclerView.NO_POSITION) return
                 adapterPantographChet.removeItemPantographChet(
-                    viewHolder.adapterPosition,
+                    position,
                     myDbManagerPantograph
                 )
             }
