@@ -102,6 +102,24 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/mileageCorrections"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="30dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginTop="10dp"
+        android:text="@string/mileage_corrections"
+        android:textAllCaps="false"
+        android:visibility="gone"
+        app:backgroundTint="@color/white"
+        app:layout_constrainedWidth="true"
+        app:layout_constraintEnd_toStartOf="@id/fStartStop"
+        app:layout_constraintHorizontal_bias="0"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/fStartStop" />
+
     <!-- # Кодекс: список начинается под элементами управления и прокручивается в доступной области. -->
     <androidx.constraintlayout.widget.Barrier
         android:id="@+id/activeLimitationsTop"
@@ -109,7 +127,7 @@
         android:layout_height="wrap_content"
         app:barrierAllowsGoneWidgets="false"
         app:barrierDirection="bottom"
-        app:constraint_referenced_ids="fStartStop,fCenter,tvKmPk" />
+        app:constraint_referenced_ids="fStartStop,fCenter,tvKmPk,mileageCorrections" />
 
     <!-- # Кодекс: у каждой записи своя полоса прогресса. -->
     <androidx.recyclerview.widget.RecyclerView

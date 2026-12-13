@@ -30,7 +30,7 @@ class AdvanceLimitationTest {
         )
         assertEquals(
             "На семь тысяч, шестьсот, двадцать пятом километре, " +
-                "пятом пикете. Протяжённостью один километр двести метров.",
+                "пятом пикете. Длиной один километр двести метров.",
             speech.section
         )
     }
@@ -53,10 +53,10 @@ class AdvanceLimitationTest {
         val three = two.copy(endPicket = 4)
         val threeOdd = three.copy(startPicket = 4, endPicket = 2, oddDirection = true)
         val across = two.copy(startPicket = 3, endKm = 6916)
-        assertTrue(two.speechParts().section.endsWith("Протяжённостью двести метров."))
-        assertTrue(three.speechParts().section.endsWith("Протяжённостью триста метров."))
-        assertTrue(threeOdd.speechParts().section.endsWith("Протяжённостью триста метров."))
-        assertTrue(across.speechParts().section.endsWith("Протяжённостью один километр сто метров."))
+        assertTrue(two.speechParts().section.endsWith("Длиной двести метров."))
+        assertTrue(three.speechParts().section.endsWith("Длиной триста метров."))
+        assertTrue(threeOdd.speechParts().section.endsWith("Длиной триста метров."))
+        assertTrue(across.speechParts().section.endsWith("Длиной один километр сто метров."))
     }
 
     // # Кодекс: проверяем связки отдельно от базовой фразы.
@@ -94,7 +94,7 @@ class AdvanceLimitationTest {
             "На этом же километре и пикете также имеется ограничение скорости пятнадцать километров в час,",
             samePoint.speechParts(first).speed
         )
-        assertEquals("Протяжённостью двести метров.", samePoint.speechParts(first).section)
+        assertEquals("Длиной двести метров.", samePoint.speechParts(first).section)
         assertEquals(
             "И также на данном километре, но только третьем пикете " +
                 "действует ограничение скорости семьдесят пять километров в час,",
@@ -168,11 +168,32 @@ class AdvanceLimitationTest {
                 "действует ограничение скорости пятнадцать километров в час.",
             next.speed
         )
-        assertEquals("Протяжённостью сто метров.", next.section)
+        assertEquals("Длиной сто метров.", next.section)
         assertTrue(
             renderBogdanSpeech(next.section, fragments)
-                .contentEquals(fragments.getValue("протяжённостью сто метров"))
+                .contentEquals(fragments.getValue("длиной сто метров"))
         )
+        val oneAndHalf = AdvanceLimitation(55, 1235, 3, 1236, 7, oddDirection = false)
+        assertTrue(
+            renderBogdanSpeech("Длиной один километр пятьсот метров.", fragments)
+                .contentEquals(fragments.getValue("длиной один километр пятьсот метров"))
+        )
+        assertTrue(oneAndHalf.speechParts().section.endsWith("Длиной один километр пятьсот метров."))
+        for (km in listOf(10, 21, 100, 999, 1000, 2001, 9999, 10000)) {
+            val longSection = AdvanceLimitation(40, 1, 1, km, 10, oddDirection = false)
+                .speechParts().section
+            assertTrue(longSection.substringAfterLast(". ").startsWith("Длиной "))
+            assertTrue(renderBogdanSpeech(longSection, fragments).isNotEmpty())
+        }
+        for ((lastPicket, lastKm, expected) in listOf(
+            Triple(10, 11, "длиной одиннадцать километров"),
+            Triple(1, 12, "длиной одиннадцать километров сто метров")
+        )) {
+            val limit = AdvanceLimitation(40, 1, 1, lastKm, lastPicket, oddDirection = false)
+            val section = limit.speechParts().section.substringAfterLast(". ")
+            assertEquals(expected.replaceFirstChar { it.uppercase() } + ".", section)
+            assertTrue(renderBogdanSpeech(section, fragments).contentEquals(fragments.getValue(expected)))
+        }
         val shared = AdvanceLimitation(40, 6915, 2, 6915, 3, oddDirection = false)
         val samePoint = shared.copy(speed = 15)
         val nextPicket = shared.copy(speed = 75, startPicket = 3)
@@ -267,6 +288,21 @@ class AdvanceLimitationTest {
             val limit = AdvanceLimitation(40, km, 10, km, 9, oddDirection = true)
             assertTrue(limit.speechParts().section.startsWith("На $spoken километре, десятом пикете"))
         }
+    }
+
+    @Test
+    fun allPartsOfALengthRunTogetherWithoutInsertedSilence() {
+        val prefix = byteArrayOf(100, 4)
+        val number = byteArrayOf(110, 4)
+        val unit = byteArrayOf(120, 4)
+        val remainder = byteArrayOf(125, 4)
+        val bank = mapOf(
+            "длиной двадцать" to prefix, "один" to number, "километр" to unit, "сто метров" to remainder
+        )
+        assertTrue(
+            renderBogdanSpeech("Длиной двадцать один километр сто метров.", bank)
+                .contentEquals(prefix + number + unit + remainder)
+        )
     }
 
     @Test

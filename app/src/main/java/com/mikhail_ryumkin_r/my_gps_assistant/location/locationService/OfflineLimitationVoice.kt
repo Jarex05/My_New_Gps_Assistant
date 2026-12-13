@@ -228,6 +228,7 @@ internal fun renderBogdanSpeech(
     val maxWords = fragmentNames.maxOfOrNull { key -> key.count { it == ' ' } + 1 } ?: return byteArrayOf()
     val output = ByteArrayOutputStream()
     var index = 0
+    var inLength = false
     while (index < tokens.size) {
         val word = tokens[index]
         val previous = tokens.getOrNull(index - 1)
@@ -245,6 +246,7 @@ internal fun renderBogdanSpeech(
         }
         if (pause != 0) {
             if (index < tokens.lastIndex) output.write(ByteArray(BOGDAN_SAMPLE_RATE * pause / 500))
+            inLength = false
             index++
             continue
         }
@@ -259,15 +261,18 @@ internal fun renderBogdanSpeech(
             else readFragment(tokens.subList(index, index + count).joinToString(" "))
         val next = index + count
         val joinsLocation = next in locationStart..locationEnd
+        val trimsLengthStart = inLength
+        inLength = inLength || word == "длиной"
+        val joinsLength = inLength && tokens.getOrNull(next)?.firstOrNull()?.isLetter() == true
         // # Кодекс: убираем тишину на стыках слов внутри адреса, сохраняя межфразовые паузы.
         output.writeSpeechClip(
             pcm,
-            trimStart = index in locationStart..locationEnd,
-            trimEnd = joinsLocation,
+            trimStart = index in locationStart..locationEnd || trimsLengthStart,
+            trimEnd = joinsLocation || joinsLength,
             soften = index == kilometerOrdinal
         )
         index += count
-        if (!joinsLocation && index < tokens.size && tokens[index].first().isLetter()) {
+        if (!joinsLocation && !joinsLength && index < tokens.size && tokens[index].first().isLetter()) {
             output.write(ByteArray(BOGDAN_SAMPLE_RATE * 12 / 500))
         }
     }

@@ -48,6 +48,9 @@ import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentHomeBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModel
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MyLocationService
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.NavigationGpsWatchdog
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageBackupRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageBackup
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageStore
 import com.mikhail_ryumkin_r.my_gps_assistant.mainViewModels.MainViewModel
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.DialogManager
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
@@ -73,7 +76,9 @@ import org.osmdroid.views.Projection
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
+import java.io.IOException
 import kotlin.getValue
+import kotlin.math.roundToInt
 import kotlin.text.toDouble
 
 @Suppress("DEPRECATION")
@@ -82,6 +87,8 @@ class HomeFragment : Fragment() {
     private var trainOverlay: Polyline? = null
     private var trainExpiryJob: Job? = null
     private var isServiceRunning = false
+    private var mileageDialog: RouteMileageDialog? = null
+    private var mileageDocumentRouteId: Int? = null
     private lateinit var pLauncher: ActivityResultLauncher<Array<String>>
     // # Кодекс: у каждой строки ограничения собственный индикатор проезда.
     private val limitationsAdapter = ActiveLimitationsAdapter()
@@ -111,6 +118,24 @@ class HomeFragment : Fragment() {
         MainViewModel.ViewModelFactory((requireContext().applicationContext as MainApp).database)
     }
 
+    private val exportMileageDocument = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri -> handleMileageDocument(uri, export = true) }
+
+    private val importMileageDocument = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> handleMileageDocument(uri, export = false) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        mileageDocumentRouteId = savedInstanceState?.getInt(MILEAGE_DOCUMENT_ROUTE)?.takeIf { it > 0 }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        mileageDocumentRouteId?.let { outState.putInt(MILEAGE_DOCUMENT_ROUTE, it) }
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
@@ -122,6 +147,8 @@ class HomeFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        mileageDialog?.dismiss()
+        mileageDialog = null
         // # Кодекс: принимаем события GPS только пока существует экран.
         LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(receiver)
         binding.map.removeMapListener(routeMapListener)
@@ -183,6 +210,8 @@ class HomeFragment : Fragment() {
         locationUpdate()
         // # Кодекс: Передаём вновь выбранный маршрут работающему сервису.
         model.currentTrack.observe(viewLifecycleOwner) { track ->
+            mileageDialog?.dismiss()
+            binding.mileageCorrections.isVisible = track.id != null
             clearTrainOverlay()
             if (LongTrack.fileFor(requireContext().filesDir, track.geoPoints) != null) {
                 updatePolyline(arrayListOf(), track.geoPoints)
@@ -299,6 +328,91 @@ class HomeFragment : Fragment() {
         val listener = onClicks()
         fStartStop.setOnClickListener(listener)
         fCenter.setOnClickListener(listener)
+        mileageCorrections.setOnClickListener { showMileageCorrections() }
+    }
+
+    private fun showMileageCorrections() {
+        val track = model.currentTrack.value ?: return
+        val routeId = track.id ?: return
+        mileageDialog?.dismiss()
+        mileageDialog = RouteMileageDialog(
+            requireActivity(), routeId, track.title,
+            exportFile = {
+                mileageDocumentRouteId = routeId
+                val title = track.title.replace('/', '-').replace('\\', '-')
+                val name = getString(R.string.mileage_export_name, title)
+                exportMileageDocument.launch(name + RouteMileageBackup.FILE_EXTENSION)
+            },
+            importFile = {
+                mileageDocumentRouteId = routeId
+                importMileageDocument.launch(arrayOf("*/*"))
+            },
+        ) {
+            val update = model.locationUpdates.value
+            val reading = update?.mileageReading
+            if (isServiceRunning && update != null && reading != null && reading.routeId == routeId &&
+                MyLocationService.isCurrentNavigationUpdate(update) &&
+                NavigationGpsWatchdog.isFresh(reading.fixNanos, SystemClock.elapsedRealtimeNanos())
+            ) reading.routeMeters.roundToInt() else null
+        }.also { it.show() }
+    }
+
+    private fun handleMileageDocument(uri: Uri?, export: Boolean) {
+        val routeId = mileageDocumentRouteId
+        mileageDocumentRouteId = null
+        if (uri == null) return
+        val track = model.currentTrack.value
+        if (routeId == null || track == null || track.id != routeId) {
+            showToast(getString(R.string.mileage_selection_changed))
+            return
+        }
+        val context = requireContext().applicationContext
+        val resolver = context.contentResolver
+        val store = RouteMileageStore(context)
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                if (export) {
+                    val marks = store.load(routeId)
+                    withContext(Dispatchers.IO) {
+                        val scope = currentCoroutineContext()
+                        val route = MileageBackupRoute.forTrack(context.filesDir, track, scope::ensureActive)
+                        val stream = resolver.openOutputStream(uri, "wt") ?: throw IOException("No output stream")
+                        stream.buffered().use { RouteMileageBackup(route, marks).writeTo(it) }
+                    }
+                    showToast(getString(R.string.mileage_export_success))
+                } else {
+                    val (backup, matches) = withContext(Dispatchers.IO) {
+                        val scope = currentCoroutineContext()
+                        val stream = resolver.openInputStream(uri) ?: throw IOException("No input stream")
+                        val backup = stream.buffered().use { RouteMileageBackup.readFrom(it) }
+                        val matches = backup.route.title == track.title.trim() &&
+                            backup.route.matches(MileageBackupRoute.forTrack(context.filesDir, track, scope::ensureActive))
+                        backup to matches
+                    }
+                    when {
+                        model.currentTrack.value?.id != routeId ->
+                            showToast(getString(R.string.mileage_selection_changed))
+                        !matches ->
+                            showToast(getString(R.string.mileage_wrong_route, backup.route.title))
+                        else -> {
+                            val existing = store.load(routeId)
+                            val additions = backup.additionalMarks(existing)
+                            if (!store.save(routeId, existing + additions)) {
+                                showToast(getString(R.string.mileage_import_conflict))
+                            } else {
+                                showToast(getString(R.string.mileage_import_success, additions.size, backup.marks.size - additions.size))
+                                showMileageCorrections()
+                            }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("HomeFragment", "Mileage backup failed", e)
+                showToast(getString(if (export) R.string.mileage_export_failed else R.string.mileage_import_failed))
+            }
+        }
     }
 
     private fun onClicks(): OnClickListener {
@@ -323,8 +437,17 @@ class HomeFragment : Fragment() {
         model.locationUpdates.observe(viewLifecycleOwner){
             // # Кодекс: экран принимает данные только от текущего запуска сервиса.
             if (it == null || !isServiceRunning || !MyLocationService.isCurrentNavigationUpdate(it)) return@observe
-            val distance = "${String.format("%.3f", it.distance / 1000.0f)} км"
-            val kmPk = "${it.kmDistance} км ${it.pkDistance} пк"
+            val corrected = it.mileageDisplay
+                ?.takeIf { reading -> reading.routeId == model.currentTrack.value?.id }
+                ?.meters
+            val displayedKm = corrected?.div(1000) ?: (it.distance / 1000f).toDouble()
+            val distance = "${String.format("%.3f", displayedKm)} км"
+            val kmPk = if (corrected == null) {
+                "${it.kmDistance} км ${it.pkDistance} пк"
+            } else {
+                val meters = corrected.roundToInt()
+                "${meters / 1000 + 1} км ${meters % 1000 / 100 + 1} пк"
+            }
             val speed = "${String.format("%.0f", 3.6f * it.speed)} км/h"
             tvDistance.text = distance
             tvKmPk.text = kmPk
@@ -641,6 +764,8 @@ class HomeFragment : Fragment() {
     }
 
     companion object {
+        private const val MILEAGE_DOCUMENT_ROUTE = "mileage_document_route"
+
         @JvmStatic
         fun newInstance() = HomeFragment()
 

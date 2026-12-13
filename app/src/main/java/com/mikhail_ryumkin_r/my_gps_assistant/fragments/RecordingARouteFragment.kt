@@ -19,7 +19,6 @@ import android.view.View
 import android.view.View.OnClickListener
 import android.view.ViewGroup
 import android.widget.Switch
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
@@ -70,10 +69,22 @@ class RecordingARouteFragment : Fragment() {
 
     private var isServiceRunningRecording = false
     private var saveTrackDialog: AlertDialog? = null
-    private lateinit var pLauncherRecording: ActivityResultLauncher<Array<String>>
     private var locationModelRecording: LocationModelRecording? = null
     private var displayedRecordingPoints = 0
-    private lateinit var mLocOverlay: MyLocationNewOverlay
+    private var mLocOverlay: MyLocationNewOverlay? = null
+    private val pLauncherRecording = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        if (view == null) return@registerForActivityResult
+        if (permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            permissions[Manifest.permission.ACCESS_BACKGROUND_LOCATION] == true
+        ) {
+            initOsmRecording()
+            checkLocationEnabledRecording()
+        } else {
+            showToast("Вы не дали разрешения на использование местоположения!")
+        }
+    }
 
     @SuppressLint("UseSwitchCompatOrMaterialCode")
     private lateinit var switchRecording: Switch
@@ -101,10 +112,12 @@ class RecordingARouteFragment : Fragment() {
     }
 
     private fun initOsmRecording() = with(binding){
+        if (pl != null) return
 
-        pl = Polyline()
+        val line = Polyline()
+        pl = line
         displayedRecordingPoints = 0
-        pl?.outlinePaint?.color = Color.BLUE
+        line.outlinePaint.color = Color.BLUE
         mapRecording.controller.setZoom(20.0)
         val mLocProvider = object : GpsMyLocationProvider(activity) {
             override fun onLocationChanged(location: Location) {
@@ -120,28 +133,16 @@ class RecordingARouteFragment : Fragment() {
                 return locationModelRecording?.geoPointsList?.lastOrNull()?.toRecordingLocation()
             }
         }
-        mLocOverlay = MyLocationNewOverlay(mLocProvider, mapRecording)
-        mapRecording.overlays.clear()
-        mapRecording.overlays.add(pl)
-        mapRecording.overlays.add(mLocOverlay)
-        mLocOverlay.enableMyLocation()
-        mLocOverlay.enableFollowLocation()
+        val overlay = MyLocationNewOverlay(mLocProvider, mapRecording)
+        mLocOverlay = overlay
+        mapRecording.overlays.add(line)
+        mapRecording.overlays.add(overlay)
+        overlay.enableMyLocation()
+        overlay.enableFollowLocation()
         if (MyLocationServiceRecording.isRunningRecording) {
             locationModelRecording?.let { updatePolylineRecording(it.geoPointsList) }
         }
     }
-    private fun registerPermissionsRecording(){
-        pLauncherRecording = registerForActivityResult(
-            ActivityResultContracts.RequestMultiplePermissions()){
-            if(it[Manifest.permission.ACCESS_FINE_LOCATION] == true || it[Manifest.permission.ACCESS_BACKGROUND_LOCATION] == true){
-                initOsmRecording()
-                checkLocationEnabledRecording()
-            } else {
-                showToast("Вы не дали разрешения на использование местоположения!")
-            }
-        }
-    }
-
     private fun checkLocPermissionRecording(){
         if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q){
             checkPermissionAfter10Recording()
@@ -211,7 +212,6 @@ class RecordingARouteFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        registerPermissionsRecording()
         setOnClicksRecording()
         checkServiceStateRecording()
         registerLocReceiverRecording()
@@ -293,8 +293,9 @@ class RecordingARouteFragment : Fragment() {
     }
 
     private fun centerLocationRecording(){
-        binding.mapRecording.controller.animateTo(mLocOverlay.myLocation)
-        mLocOverlay.enableFollowLocation()
+        val overlay = mLocOverlay ?: return
+        overlay.myLocation?.let { binding.mapRecording.controller.animateTo(it) }
+        overlay.enableFollowLocation()
     }
 
     @SuppressLint("DefaultLocale")
@@ -447,7 +448,7 @@ class RecordingARouteFragment : Fragment() {
         displayedRecordingPoints = list.size
         // # Кодекс: Пока идёт запись, метка и линия следуют за одними и теми же принятыми точками.
         if (MyLocationServiceRecording.isRunningRecording) {
-            list.lastOrNull()?.let { mLocOverlay.onLocationChanged(it.toRecordingLocation(), null) }
+            list.lastOrNull()?.let { mLocOverlay?.onLocationChanged(it.toRecordingLocation(), null) }
         }
         binding.mapRecording.invalidate()
     }
@@ -462,8 +463,9 @@ class RecordingARouteFragment : Fragment() {
         saveTrackDialog?.dismiss()
         saveTrackDialog = null
         LocalBroadcastManager.getInstance(requireContext()).unregisterReceiver(receiverRecording)
-        if (::mLocOverlay.isInitialized) mLocOverlay.disableMyLocation()
-        pl?.setPoints(emptyList())
+        // # Кодекс: MapView сам освобождает слои при отсоединении окна.
+        mLocOverlay?.takeIf { it.isMyLocationEnabled }?.disableMyLocation()
+        mLocOverlay = null
         pl = null
         locationModelRecording = null
         if (!MyLocationServiceRecording.isRunningRecording) modelRecording.locationUpdatesRecording.value = null

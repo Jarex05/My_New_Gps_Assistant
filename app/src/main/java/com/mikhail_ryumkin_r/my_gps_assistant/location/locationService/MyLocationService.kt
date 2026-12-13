@@ -44,6 +44,8 @@ import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomFi
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograph
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModel
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.MileageDisplay
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.MileageReading
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
 import kotlinx.coroutines.Dispatchers
@@ -212,6 +214,8 @@ class MyLocationService : LifecycleService() {
 
     // # Кодекс: Состояние маршрута обновляется в том же потоке, где принимаются точки GPS.
     private var requestedRouteId: Int? = null
+    private var mileageCorrections = RouteMileageCorrections()
+    private var mileageDisplay: MileageDisplay? = null
     private var routeLoadJob: Job? = null
     // # Кодекс: При смене маршрута отбрасываем незавершённый расчёт.
     private var routeRevision = 0L
@@ -329,6 +333,10 @@ class MyLocationService : LifecycleService() {
     private fun loadRoute(routeId: Int?) {
         if (routeId == requestedRouteId) return
         requestedRouteId = routeId
+        mileageCorrections = RouteMileageCorrections(
+            routeId?.let { RouteMileageStore(this).load(it) }.orEmpty()
+        )
+        mileageDisplay = null
         routeRevision++
         announcedAdvance.clear()
         hasAdvanceRoutePosition = false
@@ -405,6 +413,24 @@ class MyLocationService : LifecycleService() {
             }
         }
         return result
+    }
+
+    private suspend fun matchRouteDistance(location: Location): Float? {
+        val point = Location("")
+        val distanceTo = { latitude: Double, longitude: Double ->
+            point.latitude = latitude
+            point.longitude = longitude
+            location.distanceTo(point)
+        }
+        val indexed = longTrack ?: return nearestOrdinaryTrackDistance(distanceTo)
+        return try {
+            withContext(Dispatchers.IO) {
+                indexed.nearestDistance(location.latitude, location.longitude, distanceTo)
+            }
+        } catch (e: IOException) {
+            Log.e("MyLocationService", "Could not read long route", e)
+            null
+        }
     }
 
     data class ListCustomField(val km: Int,
@@ -878,9 +904,11 @@ class MyLocationService : LifecycleService() {
             if (!canProcess(currentLocation)) continue
             if (routeLoadJob?.isActive != true && receivedFirstFix) {
                 val oddDirection = SharedPref.getValue(baseContext) != 0
+                val revisionAtStart = routeRevision
+                val mileageRouteId = requestedRouteId
+                val matchedDistance: Float?
                 if (currentLocation.speed > 0.4 || isDebag){
                     // # Кодекс: Дожидаемся чтения базы перед расчётом предупреждений для текущей точки.
-                    val revisionAtStart = routeRevision
                     try {
                         if (oddDirection) readNechetRouteTables() else readChetRouteTables()
                     } catch (e: SQLiteException) {
@@ -889,29 +917,7 @@ class MyLocationService : LifecycleService() {
                     }
                     if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
 
-                    val mLoc = Location("").apply {
-                        latitude = currentLocation.latitude
-                        longitude = currentLocation.longitude
-                    }
-                    val pointLoc = Location("")
-                    val distanceTo = { latitude: Double, longitude: Double ->
-                        pointLoc.latitude = latitude
-                        pointLoc.longitude = longitude
-                        mLoc.distanceTo(pointLoc)
-                    }
-                    val indexed = longTrack
-                    val matchedDistance = if (indexed == null) {
-                        nearestOrdinaryTrackDistance(distanceTo)
-                    } else {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                indexed.nearestDistance(mLoc.latitude, mLoc.longitude, distanceTo)
-                            }
-                        } catch (e: IOException) {
-                            Log.e("MyLocationService", "Could not read long route", e)
-                            null
-                        }
-                    }
+                    matchedDistance = matchRouteDistance(currentLocation)
                     if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
                     val matchedRoute = matchedDistance != null
                     hasAdvanceRoutePosition = matchedRoute
@@ -2681,6 +2687,10 @@ class MyLocationService : LifecycleService() {
                     // # Кодекс: Публикуем километр и пикет, рассчитанные для текущей точки.
                     SharedPref.setValueNotification(baseContext, "км: $kmDistance пк: $pkDistance")
                     publishNavigationNotification()
+                } else {
+                    // A calibration mark can also be taken at a station while the train is stopped.
+                    matchedDistance = if (mileageRouteId != null) matchRouteDistance(currentLocation) else null
+                    if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
                 }
 
                 // # Кодекс: для прогресса используем тот же отступ по длине состава, что и при снятии предупреждения.
@@ -2700,6 +2710,16 @@ class MyLocationService : LifecycleService() {
                             )
                         )
                     }
+                val mileageReading = if (mileageRouteId != null &&
+                    matchedDistance != null && matchedDistance in 0f..MAX_ROUTE_METERS.toFloat()
+                ) {
+                    if (mileageCorrections.isEnabled) {
+                        mileageDisplay = MileageDisplay(
+                            mileageRouteId, mileageCorrections.correctedMeters(matchedDistance.toDouble())
+                        )
+                    }
+                    MileageReading(mileageRouteId, currentLocation.elapsedRealtimeNanos, matchedDistance)
+                } else null
                 val locModel = LocationModel(
                     currentLocation.speed,
                     distance,
@@ -2710,6 +2730,8 @@ class MyLocationService : LifecycleService() {
                     tvKmPkList,
                     navigationSessionId,
                     longRouteReference,
+                    mileageReading = mileageReading,
+                    mileageDisplay = mileageDisplay,
                 )
                 Log.d("MyLog156", "Сервис отправляет размер списка: ${activeLimitationsSnapshot.size}")
                 sendLocData(locModel)

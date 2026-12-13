@@ -1,0 +1,46 @@
+package com.mikhail_ryumkin_r.my_gps_assistant.location.locationService
+
+import android.content.Context
+import androidx.core.content.edit
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+internal class RouteMileageStore(context: Context) {
+    private val preferences = context.getSharedPreferences("route_mileage", Context.MODE_PRIVATE)
+
+    fun load(routeId: Int): List<MileageMark> {
+        val stored = preferences.getString(routeId.toString(), null) ?: return emptyList()
+        return try {
+            val entries = JSONArray(stored)
+            List(entries.length()) { index ->
+                val entry = entries.getJSONArray(index)
+                val reference = if (entry.isNull(1)) null else entry.getInt(1)
+                MileageMark(entry.getInt(0), reference, entry.optBoolean(2, reference != null))
+            }.takeIf { RouteMileageCorrections.isValid(it) }.orEmpty().sortedBy { it.routeMeters }
+        } catch (_: JSONException) {
+            emptyList()
+        }
+    }
+
+    fun save(routeId: Int, marks: List<MileageMark>): Boolean {
+        if (!RouteMileageCorrections.isValid(marks)) return false
+        preferences.edit {
+            if (marks.isEmpty()) {
+                remove(routeId.toString())
+            } else {
+                val entries = JSONArray()
+                marks.forEach { mark ->
+                    entries.put(
+                        JSONArray()
+                            .put(mark.routeMeters)
+                            .put(mark.referenceMeters ?: JSONObject.NULL)
+                            .put(mark.referenceNeedsReview)
+                    )
+                }
+                putString(routeId.toString(), entries.toString())
+            }
+        }
+        return true
+    }
+}

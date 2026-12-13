@@ -8,6 +8,7 @@ import java.io.RandomAccessFile
 import java.io.Reader
 import java.io.Writer
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.cos
@@ -190,6 +191,25 @@ internal class LongTrack private constructor(
         private val reference = Regex("long-track:([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})")
 
         private fun offset(point: Long) = HEADER_BYTES + point * POINT_BYTES
+
+        fun updatePointsDigest(file: File, digest: MessageDigest, checkActive: () -> Unit) {
+            RandomAccessFile(file, "r").use { input ->
+                require(input.readInt() == MAGIC)
+                val count = input.readInt()
+                require(count > 0)
+                val blockCount = (count.toLong() + BLOCK_POINTS - 1) / BLOCK_POINTS
+                require(input.length() == offset(count.toLong()) + blockCount * BOUNDS_BYTES)
+                val buffer = ByteArray(64 * 1024)
+                var remaining = count.toLong() * POINT_BYTES
+                while (remaining > 0) {
+                    checkActive()
+                    val size = minOf(remaining, buffer.size.toLong()).toInt()
+                    input.readFully(buffer, 0, size)
+                    digest.update(buffer, 0, size)
+                    remaining -= size
+                }
+            }
+        }
 
         fun fileFor(filesDir: File, value: String): File? {
             val id = reference.matchEntire(value)?.groupValues?.get(1) ?: return null

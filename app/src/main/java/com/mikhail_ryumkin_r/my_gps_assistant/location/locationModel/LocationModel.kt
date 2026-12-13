@@ -18,4 +18,17 @@ data class LocationModel(
     val trainFixNanos: Long = 0L,
     val trainForwardBearing: Float? = null,
     val routeId: Int? = null,
+    val mileageReading: MileageReading? = null,
+    val mileageDisplay: MileageDisplay? = null,
+) : Serializable
+
+data class MileageReading(
+    val routeId: Int,
+    val fixNanos: Long,
+    val routeMeters: Float,
+) : Serializable
+
+data class MileageDisplay(
+    val routeId: Int,
+    val meters: Double,
 ) : Serializable

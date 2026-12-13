@@ -42,7 +42,7 @@ internal data class AdvanceLimitation(
         // # Кодекс: голос Богдана получает скорость целиком словами.
         val speedText = RussianLimitationWords.measure(speed, "километр", "километра", "километров") + " в час"
         val distanceText = RussianLimitationWords.distance(length)
-        val duration = "Протяжённостью $distanceText."
+        val duration = "Длиной $distanceText."
         val last = previous?.takeIf { it.oddDirection == oddDirection }
         val picket = RussianLimitationWords.ordinal(startPicket)
         if (last?.startKm == startKm) {
@@ -91,7 +91,7 @@ internal data class AdvanceLimitation(
             when (variant) {
                 0 -> AdvanceSpeechParts(
                     "На этом же километре и пикете также имеется ограничение скорости $speed,",
-                    "Протяжённостью $distance."
+                    "Длиной $distance."
                 )
                 1 -> AdvanceSpeechParts("В этой же точке $applies", length)
                 2 -> AdvanceSpeechParts("На том же пикете $applies", appliesFor)
@@ -109,7 +109,7 @@ internal data class AdvanceLimitation(
                 1 -> AdvanceSpeechParts("На $picket пикете этого километра $applies", length)
                 2 -> AdvanceSpeechParts("Далее на $picket пикете $starts", appliesFor)
                 3 -> AdvanceSpeechParts("На $picket пикете $anotherStarts", length)
-                4 -> AdvanceSpeechParts("На $picket пикете того же километра $applies", "Протяжённостью $distance.")
+                4 -> AdvanceSpeechParts("На $picket пикете того же километра $applies", "Длиной $distance.")
                 5 -> AdvanceSpeechParts("С ${RussianLimitationWords.picketGenitive(startPicket)} пикета $applies", length)
                 else -> AdvanceSpeechParts("А на $picket пикете $applies", appliesFor)
             }
