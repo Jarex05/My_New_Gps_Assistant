@@ -40,8 +40,8 @@ internal class MileageBackupRoute(val title: String, val pointsDigest: ByteArray
 
 internal data class RouteMileageBackup(val route: MileageBackupRoute, val marks: List<MileageMark>) {
     fun additionalMarks(existing: List<MileageMark>): List<MileageMark> {
-        val positions = existing.mapTo(HashSet()) { it.routeMeters }
-        return marks.filterNot { it.routeMeters in positions }
+        val positions = existing.mapTo(HashSet()) { it.position }
+        return marks.filterNot { it.position in positions }
     }
 
     fun writeTo(destination: OutputStream) {
@@ -57,19 +57,22 @@ internal data class RouteMileageBackup(val route: MileageBackupRoute, val marks:
             output.writeInt(mark.routeMeters)
             output.writeInt(mark.referenceMeters ?: -1)
             output.writeBoolean(mark.referenceNeedsReview)
+            output.writeInt(mark.section ?: -1)
         }
     }
 
     companion object {
         const val FILE_EXTENSION = ".relis-mileage"
         private const val MAGIC = 0x524D494C
-        private const val VERSION = 1
+        private const val VERSION = 2
         private const val DIGEST_BYTES = 32
         private const val MAX_MARKS = 100_000
 
         fun readFrom(source: InputStream): RouteMileageBackup {
             val input = DataInputStream(source)
-            require(input.readInt() == MAGIC && input.readInt() == VERSION)
+            require(input.readInt() == MAGIC)
+            val version = input.readInt()
+            require(version in 1..VERSION)
             val title = input.readUTF()
             require(title.isNotBlank())
             val digest = ByteArray(DIGEST_BYTES).also(input::readFully)
@@ -78,7 +81,9 @@ internal data class RouteMileageBackup(val route: MileageBackupRoute, val marks:
             val marks = List(count) {
                 val position = input.readInt()
                 val reference = input.readInt()
-                MileageMark(position, reference.takeUnless { it == -1 }, input.readBoolean())
+                val needsReview = input.readBoolean()
+                val section = if (version >= 2) input.readInt().takeUnless { it == -1 } else null
+                MileageMark(position, reference.takeUnless { it == -1 }, needsReview, section)
             }
             require(input.read() == -1 && RouteMileageCorrections.isValid(marks))
             return RouteMileageBackup(MileageBackupRoute(title, digest), marks)

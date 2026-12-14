@@ -32,7 +32,9 @@ internal class RouteWarningEvents(
 
     fun addLimit(item: RouteWarningLimit) {
         if (item.binding != null && item.binding.routeId != routeId) return
-        val range = distances.resolveRange(item.start, item.finish, item.binding?.section, reverse)
+        val range = distances.resolveRange(
+            item.start, item.finish, item.binding?.section, reverse, item.binding?.finishSection,
+        )
         if (range == null) {
             checkUnresolved(item.start, item.binding, item.finish)
             return

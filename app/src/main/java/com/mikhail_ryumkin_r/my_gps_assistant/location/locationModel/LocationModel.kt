@@ -27,6 +27,7 @@ data class MileageReading(
     val routeId: Int,
     val fixNanos: Long,
     val routeMeters: Float,
+    val section: Int? = null,
 ) : Serializable
 
 data class MileageDisplay(

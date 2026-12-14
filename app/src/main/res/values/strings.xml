@@ -192,6 +192,7 @@
 
     <!-- # Кодекс: подсказки и результат сохранения записанного маршрута. -->
     <string name="track_save_distance">%1$s км</string>
+    <string name="track_recovered_distance">Найдена незавершённая запись\n%1$s км</string>
     <string name="track_save_title_required">Введите название маршрута</string>
     <string name="track_save_success">Маршрут сохранён!</string>
     <string name="track_save_failed">Не удалось сохранить маршрут. Попробуйте ещё раз.</string>
@@ -200,6 +201,10 @@
     <string name="track_discard_message">Записанный маршрут будет потерян. Вы уверены?</string>
     <string name="track_discard_keep">Вернуться</string>
     <string name="track_discard_confirm">Не сохранять</string>
+    <string name="track_discard_failed">Не удалось удалить запись. Попробуйте ещё раз.</string>
+    <string name="recording_no_draft_points">В запись ещё не попали точки GPS.</string>
+    <string name="recording_draft_read_failed">Не удалось открыть черновик маршрута.</string>
+    <string name="recording_draft_write_failed">Запись остановлена. Не удалось сохранить очередную точку GPS.</string>
     <!-- # Кодекс: декоративный разделитель без переводимого текста. -->
     <string name="settings_km_hint">Километр</string>
     <string name="settings_train_length_hint">Условная длина</string>
@@ -253,6 +258,10 @@
     <string name="mileage_meter_error">Введите от 0 до 999 метров.</string>
     <string name="mileage_conflicting_mark">Проверьте соседние отметки. У большей отметки карты показание КЛУБ‑У должно быть больше.</string>
     <string name="mileage_review_mark">%1$s · проверьте показание</string>
+    <string name="mileage_section_pending">Участок нужно уточнить</string>
+    <string name="mileage_choose_section">На каком участке сделана отметка?</string>
+    <string name="mileage_section_unavailable">По этому километражу нет точки в выбранной карте.</string>
+    <string name="mileage_section_mark_exists">На этом участке уже есть отметка с таким километражом.</string>
     <string name="mileage_review_reference">Сверьте ранее введённое показание с КЛУБ‑У и сохраните отметку, чтобы она снова применялась.</string>
     <string name="mileage_route_title">Поправки километража\n%1$s</string>
     <string name="mileage_file_actions">Файл</string>
@@ -268,6 +277,7 @@
     <string name="mileage_import_success">Добавлено отметок: %1$d. Уже есть на этих местах: %2$d.</string>
     <item type="id" name="warning_save_running" />
     <string name="warning_choose_section">На каком участке сохранить предупреждение?</string>
+    <string name="warning_section_range">Начало — %1$s\nКонец — %2$s</string>
     <string name="warning_address_invalid">Проверьте километр и пикет предупреждения.</string>
     <string name="warning_address_absent">Этот адрес или порядок границ отсутствует на выбранном маршруте.</string>
     <string name="warning_route_unavailable">Не удалось проверить предупреждение по выбранному маршруту.</string>

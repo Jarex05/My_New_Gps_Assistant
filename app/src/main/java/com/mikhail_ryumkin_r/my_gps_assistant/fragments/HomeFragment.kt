@@ -45,12 +45,16 @@ import com.mikhail_ryumkin_r.my_gps_assistant.MainActivity
 import com.mikhail_ryumkin_r.my_gps_assistant.MainApp
 import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentHomeBinding
+import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.TrackItemChet
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModel
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MyLocationService
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.NavigationGpsWatchdog
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageBackupRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageMark
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageBackup
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageStore
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningProfile
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.withKnownMileageSections
 import com.mikhail_ryumkin_r.my_gps_assistant.mainViewModels.MainViewModel
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.DialogManager
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
@@ -76,6 +80,7 @@ import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
 import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
 import java.io.IOException
+import java.io.File
 import kotlin.getValue
 import kotlin.math.roundToInt
 import kotlin.text.toDouble
@@ -87,6 +92,7 @@ class HomeFragment : Fragment() {
     private var trainExpiryJob: Job? = null
     private var isServiceRunning = false
     private var mileageDialog: RouteMileageDialog? = null
+    private var mileageDialogJob: Job? = null
     private var mileageDocumentRouteId: Int? = null
     private lateinit var pLauncher: ActivityResultLauncher<Array<String>>
     // # Кодекс: у каждой строки ограничения собственный индикатор проезда.
@@ -146,6 +152,8 @@ class HomeFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        mileageDialogJob?.cancel()
+        mileageDialogJob = null
         mileageDialog?.dismiss()
         mileageDialog = null
         // # Кодекс: принимаем события GPS только пока существует экран.
@@ -209,6 +217,7 @@ class HomeFragment : Fragment() {
         locationUpdate()
         // # Кодекс: Передаём вновь выбранный маршрут работающему сервису.
         model.currentTrack.observe(viewLifecycleOwner) { track ->
+            mileageDialogJob?.cancel()
             mileageDialog?.dismiss()
             binding.mileageCorrections.isVisible = track.id != null
             clearTrainOverlay()
@@ -333,7 +342,31 @@ class HomeFragment : Fragment() {
     private fun showMileageCorrections() {
         val track = model.currentTrack.value ?: return
         val routeId = track.id ?: return
+        val filesDir = requireContext().filesDir
+        mileageDialogJob?.cancel()
         mileageDialog?.dismiss()
+        mileageDialogJob = viewLifecycleOwner.lifecycleScope.launch {
+            val ranges = try {
+                withContext(Dispatchers.IO) { loadMileageRanges(filesDir, track) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("HomeFragment", "Mileage sections could not be loaded", e)
+                showToast(getString(R.string.warning_route_unavailable))
+                return@launch
+            }
+            if (model.currentTrack.value?.id == routeId) openMileageDialog(track, routeId, ranges)
+        }
+    }
+
+    private suspend fun loadMileageRanges(filesDir: File, track: TrackItemChet): List<IntRange>? {
+        if (RouteWarningProfile.forTitle(track.title)?.mileageUsesSections != true) return null
+        val file = LongTrack.fileFor(filesDir, track.geoPoints) ?: return null
+        val scope = currentCoroutineContext()
+        return LongTrack.read(file).warningDistances(scope::ensureActive).mileageRanges()
+    }
+
+    private fun openMileageDialog(track: TrackItemChet, routeId: Int, ranges: List<IntRange>?) {
         mileageDialog = RouteMileageDialog(
             requireActivity(), routeId, track.title,
             exportFile = {
@@ -346,13 +379,15 @@ class HomeFragment : Fragment() {
                 mileageDocumentRouteId = routeId
                 importMileageDocument.launch(arrayOf("*/*"))
             },
+            mileageRanges = ranges,
+            profile = RouteWarningProfile.forTitle(track.title),
         ) {
             val update = model.locationUpdates.value
             val reading = update?.mileageReading
             if (isServiceRunning && update != null && reading != null && reading.routeId == routeId &&
                 MyLocationService.isCurrentNavigationUpdate(update) &&
                 NavigationGpsWatchdog.isFresh(reading.fixNanos, SystemClock.elapsedRealtimeNanos())
-            ) reading.routeMeters.roundToInt() else null
+            ) MileageMark(reading.routeMeters.roundToInt(), section = reading.section) else null
         }.also { it.show() }
     }
 
@@ -380,13 +415,13 @@ class HomeFragment : Fragment() {
                     }
                     showToast(getString(R.string.mileage_export_success))
                 } else {
-                    val (backup, matches) = withContext(Dispatchers.IO) {
+                    val (backup, matches, ranges) = withContext(Dispatchers.IO) {
                         val scope = currentCoroutineContext()
                         val stream = resolver.openInputStream(uri) ?: throw IOException("No input stream")
                         val backup = stream.buffered().use { RouteMileageBackup.readFrom(it) }
                         val matches = backup.route.title == track.title.trim() &&
                             backup.route.matches(MileageBackupRoute.forTrack(context.filesDir, track, scope::ensureActive))
-                        backup to matches
+                        Triple(backup, matches, if (matches) loadMileageRanges(context.filesDir, track) else null)
                     }
                     when {
                         model.currentTrack.value?.id != routeId ->
@@ -394,9 +429,14 @@ class HomeFragment : Fragment() {
                         !matches ->
                             showToast(getString(R.string.mileage_wrong_route, backup.route.title))
                         else -> {
-                            val existing = store.load(routeId)
-                            val additions = backup.additionalMarks(existing)
-                            if (!store.save(routeId, existing + additions)) {
+                            val existing = store.load(routeId).withKnownMileageSections(ranges)
+                            val incoming = backup.copy(marks = backup.marks.withKnownMileageSections(ranges))
+                            val additions = incoming.additionalMarks(existing)
+                            val invalidSection = incoming.marks.any { mark ->
+                                val section = mark.section
+                                section != null && ranges?.getOrNull(section)?.contains(mark.routeMeters) != true
+                            }
+                            if (invalidSection || !store.save(routeId, existing + additions)) {
                                 showToast(getString(R.string.mileage_import_conflict))
                             } else {
                                 showToast(getString(R.string.mileage_import_success, additions.size, backup.marks.size - additions.size))

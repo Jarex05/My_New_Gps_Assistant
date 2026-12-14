@@ -223,6 +223,7 @@ class MyLocationService : LifecycleService() {
     private val measuredWarnings = MeasuredRouteWarnings()
     private var unresolvedRouteWarnings = 0
     private var mileageCorrections = RouteMileageCorrections()
+    private var mileageUsesSections = false
     private var mileageDisplay: MileageDisplay? = null
     private var routeLoadJob: Job? = null
     // # Кодекс: При смене маршрута отбрасываем незавершённый расчёт.
@@ -351,9 +352,9 @@ class MyLocationService : LifecycleService() {
         measuredWarnings.reset()
         unresolvedRouteWarnings = 0
         activeLimitations = emptyList()
-        mileageCorrections = RouteMileageCorrections(
-            routeId?.let { RouteMileageStore(this).load(it) }.orEmpty()
-        )
+        mileageCorrections = RouteMileageCorrections()
+        mileageUsesSections = false
+        val savedMileageMarks = routeId?.let { RouteMileageStore(this).load(it) }.orEmpty()
         mileageDisplay = null
         routeRevision++
         announcedAdvance.clear()
@@ -380,7 +381,10 @@ class MyLocationService : LifecycleService() {
                         val indexed = LongTrack.read(file)
                         val scope = currentCoroutineContext()
                         val distances = warningProfile?.let { indexed.warningDistances(scope::ensureActive) }
-                        LoadedRoute(indexed, track, emptyList(), arrayListOf(), distances)
+                        LoadedRoute(
+                            indexed, track, emptyList(), arrayListOf(), distances,
+                            mileageUsesSections = warningProfile?.mileageUsesSections == true,
+                        )
                     }
                 } else {
                     withContext(Dispatchers.Default) {
@@ -397,6 +401,9 @@ class MyLocationService : LifecycleService() {
             }
             longTrack = loaded.indexed
             warningDistances = loaded.warningDistances
+            mileageUsesSections = loaded.mileageUsesSections
+            val mileageRanges = loaded.warningDistances?.mileageRanges().takeIf { mileageUsesSections }
+            mileageCorrections = RouteMileageCorrections(savedMileageMarks, mileageRanges)
             longRouteReference = loaded.reference
             distanceKmList = loaded.points
             geoPointsTrack = loaded.preview
@@ -409,6 +416,7 @@ class MyLocationService : LifecycleService() {
         val points: List<RoutePoint>,
         val preview: ArrayList<GeoPoint>,
         val warningDistances: RouteWarningDistance? = null,
+        val mileageUsesSections: Boolean = false,
     )
 
     // # Кодекс: Проверяем координаты сохранённого маршрута перед расчётом позиции.
@@ -638,7 +646,7 @@ class MyLocationService : LifecycleService() {
                 val beforeAdvance = firstPendingClipQueue(NavigationClipPriority.beforeAdvance)
                 when {
                     beforeAdvance != null -> {
-                        if (separateSignalReady()) playNavigationClip(beforeAdvance.removeFirst().soundId)
+                        if (separateSignalReady()) playNavigationClip(beforeAdvance.removeFirst())
                     }
                     standardAdvanceQueue.isNotEmpty() -> {
                         if (separateSignalReady()) playStandardAdvanceClip(standardAdvanceQueue.removeFirst())
@@ -649,7 +657,7 @@ class MyLocationService : LifecycleService() {
                     else -> {
                         val afterAdvance = firstPendingClipQueue(NavigationClipPriority.afterAdvance)
                         if (afterAdvance == null) audioEventsReady.receive()
-                        else if (separateSignalReady()) playNavigationClip(afterAdvance.removeFirst().soundId)
+                        else if (separateSignalReady()) playNavigationClip(afterAdvance.removeFirst())
                     }
                 }
             }
@@ -664,7 +672,10 @@ class MyLocationService : LifecycleService() {
             val queue = clipQueues.getValue(priority)
             queue.removeAll { clip ->
                 clip.measured?.let { measured ->
-                    measuredDirection != currentDirection || !measured.isCurrent(measuredPosition)
+                    (measuredDirection != currentDirection || !measuredWarnings.isClipCurrent(measured, measuredPosition))
+                        .also { stale ->
+                            if (stale) measuredWarnings.onClipAttempt(measured, started = false)
+                        }
                 } == true
             }
             queue.takeIf { it.isNotEmpty() }
@@ -716,8 +727,9 @@ class MyLocationService : LifecycleService() {
         }
     }
 
-    private suspend fun playNavigationClip(soundId: Int) {
+    private suspend fun playNavigationClip(clip: QueuedNavigationClip) {
         if (gpsStatus != NavigationGpsStatus.AVAILABLE) return
+        val soundId = clip.soundId
         val followUp = isSpeechContinuation()
         val routeAtStart = routeRevision
         val variant = if (followUp) continuationClips[soundId] else null
@@ -725,6 +737,11 @@ class MyLocationService : LifecycleService() {
         navigationSoundStream = if (variantStream != 0) variantStream
             else soundPoolTreck.play(soundId, 1f, 1f, 1, 0, 1f)
         val started = navigationSoundStream != 0
+        if (com.mikhail_ryumkin_r.my_gps_assistant.BuildConfig.DEBUG && clip.measured != null) {
+            Log.d(TAG, "Measured navigation sound: slot=${clip.measured.slot}, started=$started")
+        }
+        clip.measured?.let { measuredWarnings.onClipAttempt(it, started) }
+        if (!started) return
         if (started) {
             lastSpeechFinishedAt = null
             lastSpokenAdvance = null
@@ -776,9 +793,18 @@ class MyLocationService : LifecycleService() {
             announcedAdvance[notice.limitation.oddDirection to notice.id] == notice.limitation
 
     private suspend fun playAdvanceNotice(notice: AdvanceNotice) {
-        if (!isCurrentAdvanceNotice(notice) || notice.limitation.metersAhead(distance, measuredPosition) !in 1f..2100f) return
+        val limit = notice.limitation
+        val metersAhead = limit.metersAhead(distance, measuredPosition)
+        if (!isCurrentAdvanceNotice(notice) || metersAhead !in 1f..2100f) return
+        // The recorded two-kilometer opening has a 100-meter tolerance on the distance-based routes.
+        val nearTwoKilometers = limit.measuredStart == null || metersAhead >= 1900f
         if (!detailedAdvanceEnabled) {
-            standardAdvanceResources[notice.limitation.speed]?.let { playStandardAdvanceClip(it) }
+            if (nearTwoKilometers) {
+                standardAdvanceResources[limit.speed]?.let { playStandardAdvanceClip(it) }
+            } else {
+                val voice = advanceVoice ?: OfflineLimitationVoice(applicationContext).also { advanceVoice = it }
+                voice.speak(limit.nearbyWarning())
+            }
             return
         }
         val voice = advanceVoice ?: OfflineLimitationVoice(applicationContext).also { advanceVoice = it }
@@ -786,7 +812,7 @@ class MyLocationService : LifecycleService() {
         val continuesKilometer = previous != null && previous.startKm == notice.limitation.startKm &&
             previous.oddDirection == notice.limitation.oddDirection
         val continuationIndex = if (continuesKilometer) sameKilometerContinuations else 0
-        val parts = notice.limitation.speechParts(previous, notice.startsSharedPoint, continuationIndex)
+        val parts = limit.speechParts(previous, notice.startsSharedPoint, continuationIndex, nearTwoKilometers)
         lastSpeechFinishedAt = null
         lastSpokenAdvance = null
         // # Кодекс: Рабочий цикл выбирает следующий сигнал после обеих частей фразы.
@@ -821,6 +847,7 @@ class MyLocationService : LifecycleService() {
 
     private fun clearAdvanceAndTailSounds() {
         clearAdvanceWarnings()
+        measuredWarnings.dropQueuedPoints()
         pendingClips.clear()
         pendingMeasuredClips.clear()
         clipQueues.values.forEach { it.clear() }
@@ -2787,12 +2814,13 @@ class MyLocationService : LifecycleService() {
                 val mileageReading = if (mileageRouteId != null &&
                     matchedDistance != null && matchedDistance in 0f..MAX_ROUTE_METERS.toFloat()
                 ) {
+                    val section = warningDistances?.sectionAt(matchedTrackPoint).takeIf { mileageUsesSections }
                     if (mileageCorrections.isEnabled) {
                         mileageDisplay = MileageDisplay(
-                            mileageRouteId, mileageCorrections.correctedMeters(matchedDistance.toDouble())
+                            mileageRouteId, mileageCorrections.correctedMeters(matchedDistance.toDouble(), section)
                         )
                     }
-                    MileageReading(mileageRouteId, currentLocation.elapsedRealtimeNanos, matchedDistance)
+                    MileageReading(mileageRouteId, currentLocation.elapsedRealtimeNanos, matchedDistance, section)
                 } else null
                 val locModel = LocationModel(
                     currentLocation.speed,
@@ -2880,7 +2908,9 @@ class MyLocationService : LifecycleService() {
         announcedAdvance.entries.removeAll { (key, value) -> current[key.second] != value }
         val frame = measuredWarnings.update(position, speed * 3.6, clearance, events.points, events.limits)
         for (clip in frame.clips) {
-            trackSoundsMap[clip.slot]?.let { pendingMeasuredClips.add(QueuedNavigationClip(it, clip)) }
+            val soundId = trackSoundsMap[clip.slot]
+            if (soundId != null) pendingMeasuredClips.add(QueuedNavigationClip(soundId, clip))
+            else measuredWarnings.onClipAttempt(clip, started = false)
         }
         for (entry in frame.advances) {
             collectAdvanceWarning(entry.id, entry.limit, pendingAdvance)

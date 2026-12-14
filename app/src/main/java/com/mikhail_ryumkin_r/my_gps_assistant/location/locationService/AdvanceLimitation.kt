@@ -40,7 +40,8 @@ internal data class AdvanceLimitation(
     fun speechParts(
         previous: AdvanceLimitation? = null,
         startsSharedPoint: Boolean = false,
-        continuationIndex: Int = 0
+        continuationIndex: Int = 0,
+        nearTwoKilometers: Boolean = true,
     ): AdvanceSpeechParts {
         // # Кодекс: считаем все пикеты участка, включая начальный и конечный, в обоих направлениях.
         val length = measuredLength ?: (kotlin.math.abs(endIndex - startIndex) + 1) * 100
@@ -65,7 +66,11 @@ internal data class AdvanceLimitation(
                 section = duration
             )
         }
-        val opening = "Через два километра, ограничение скорости $speedText."
+        val opening = if (nearTwoKilometers) {
+            "Через два километра, ограничение скорости $speedText."
+        } else {
+            nearbyWarning()
+        }
         if (startsSharedPoint) {
             return AdvanceSpeechParts(
                 speed = opening,
@@ -79,6 +84,9 @@ internal data class AdvanceLimitation(
             joinLocation = true
         )
     }
+
+    fun nearbyWarning(): String =
+        "Впереди ограничение скорости ${RussianLimitationWords.measure(speed, "километр", "километра", "километров")} в час."
 
     private fun sameKilometerSpeech(
         samePicket: Boolean,

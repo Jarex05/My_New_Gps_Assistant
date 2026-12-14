@@ -54,21 +54,24 @@ internal fun Fragment.saveOnMeasuredRoute(
             val options = withContext(Dispatchers.IO) {
                 val scope = currentCoroutineContext()
                 val distances = LongTrack.read(file).warningDistances(scope::ensureActive)
-                distances.sectionsFor(start).filter { section ->
-                    finish == null ||
-                        distances.resolveRange(start, finish, section, distances.reverseFor(oddDirection)) != null
+                if (finish == null) {
+                    distances.sectionsFor(start).map { WarningRouteBinding(id, it) }
+                } else {
+                    distances.rangeSections(start, finish, distances.reverseFor(oddDirection)).map {
+                        WarningRouteBinding(id, it.start, it.finish)
+                    }
                 }
             }
             if (options.isEmpty()) {
                 showToast(getString(R.string.warning_address_absent))
                 return@launch
             }
-            val section = options.singleOrNull() ?: chooseWarningSection(profile, options) ?: return@launch
+            val binding = options.singleOrNull() ?: chooseWarningSection(profile, options) ?: return@launch
             if (previous == null && model.currentTrack.value?.id != id) {
                 showToast(getString(R.string.warning_route_unavailable))
                 return@launch
             }
-            save(WarningRouteBinding(id, section))
+            save(binding)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -82,11 +85,17 @@ internal fun Fragment.saveOnMeasuredRoute(
 
 private suspend fun Fragment.chooseWarningSection(
     profile: RouteWarningProfile,
-    options: List<Int>,
-): Int? = suspendCancellableCoroutine { result ->
+    options: List<WarningRouteBinding>,
+): WarningRouteBinding? = suspendCancellableCoroutine { result ->
+    val labels = options.map { option ->
+        val start = profile.sectionName(checkNotNull(option.section))
+        val finish = option.finishSection
+        if (finish == null || finish == option.section) start
+        else getString(R.string.warning_section_range, start, profile.sectionName(finish))
+    }
     val dialog = AlertDialog.Builder(requireContext())
         .setTitle(R.string.warning_choose_section)
-        .setItems(options.map(profile::sectionName).toTypedArray()) { _, index ->
+        .setItems(labels.toTypedArray()) { _, index ->
             if (result.isActive) result.resume(options[index])
         }
         .setNegativeButton(android.R.string.cancel, null)

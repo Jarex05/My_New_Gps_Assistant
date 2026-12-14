@@ -58,8 +58,13 @@ class WarningRoutePersistenceTest {
                 assertNull(old.warningRoute)
                 limits.insertToDbLimitationsChet(9, 1, 9, 1, 15, 0, WarningRouteBinding(7, 0))
                 limits.insertToDbLimitationsChet(9, 1, 9, 1, 25, 0, WarningRouteBinding(7, 1))
+                val acrossReset = WarningRouteBinding(7, 0, 1)
+                limits.insertToDbLimitationsChet(127, 2, 1, 1, 25, 0, acrossReset)
                 val restored = limits.readDbDataLimitationsChet().mapNotNull { it.warningRoute }
-                assertEquals(setOf(WarningRouteBinding(7, 0), WarningRouteBinding(7, 1)), restored.toSet())
+                assertEquals(setOf(WarningRouteBinding(7, 0), WarningRouteBinding(7, 1), acrossReset), restored.toSet())
+                val reverse = WarningRouteBinding(7, 1, 0)
+                limits.insertToDbLimitationsNechet(1, 1, 127, 2, 25, 0, reverse)
+                assertEquals(reverse, limits.readDbDataLimitationsNechet().single().warningRoute)
             } finally {
                 limits.closeDb()
             }

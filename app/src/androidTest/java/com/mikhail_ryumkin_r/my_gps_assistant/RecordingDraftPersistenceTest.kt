@@ -1,0 +1,70 @@
+package com.mikhail_ryumkin_r.my_gps_assistant
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.MainDb
+import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.RecordingDraftPoint
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class RecordingDraftPersistenceTest {
+    @Test
+    fun draftSurvivesReopeningAndIsClearedOnlyWhenSaved() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "recording-draft-${UUID.randomUUID()}.db"
+        fun open() = Room.databaseBuilder(context, MainDb::class.java, name)
+            .addMigrations(MainDb.MIGRATION_2_3).build()
+        try {
+            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
+                db.execSQL(
+                    "CREATE TABLE trackChet (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, " +
+                        "distance TEXT NOT NULL, geo_points TEXT NOT NULL, from_catalog INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL("INSERT INTO trackChet (title, distance, geo_points) VALUES ('Старый маршрут', '0', '')")
+                db.version = 2
+            }
+            val first = RecordingDraftPoint(50.0, 116.0, 8001f)
+            val second = RecordingDraftPoint(50.001, 116.001, 8077f)
+            val initialDb = open()
+            try {
+                val db = initialDb
+                val dao = db.getDao()
+                assertEquals("Старый маршрут", dao.getAllTracks().first().single().title)
+                dao.appendRecordingDraftPoint(first)
+                dao.appendRecordingDraftPoint(second)
+            } finally {
+                initialDb.close()
+            }
+            val restoredDb = open()
+            try {
+                val db = restoredDb
+                val dao = db.getDao()
+                assertEquals(listOf(first, second), dao.recordingDraftPoints().map { it.copy(id = 0) })
+                db.openHelper.writableDatabase.execSQL(
+                    "CREATE TRIGGER reject_test_title BEFORE INSERT ON trackChet " +
+                        "WHEN NEW.title = 'Отказ' BEGIN SELECT RAISE(ABORT, 'Test error'); END"
+                )
+                assertTrue(runCatching { dao.saveRecordingDraft("Отказ") }.isFailure)
+                assertEquals(2, dao.recordingDraftPoints().size)
+                dao.saveRecordingDraft("Восстановленный маршрут")
+                assertNull(dao.lastRecordingDraftMeters())
+                assertTrue(runCatching { dao.saveRecordingDraft("Дубликат") }.isFailure)
+                val restored = dao.getAllTracks().first().single { it.title == "Восстановленный маршрут" }
+                assertEquals("8.077", restored.distance)
+            } finally {
+                restoredDb.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+}

@@ -2,6 +2,8 @@ package com.mikhail_ryumkin_r.my_gps_assistant
 
 import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MeasuredRouteWarnings
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageMark
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageCorrections
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningDistance
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningEvents
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningLimit
@@ -47,23 +49,23 @@ class RouteWarningDistanceTest {
 
     @Test
     fun krasnokamenskPromptsOnlyForRepeatedPicketsAndWarnsForSelectedBranch() {
-        val route = readCatalog("Харанор-Краснокаменск")
-        assertEquals(listOf(0, 1), route.sectionsFor(WarningAddress(9, 1)))
-        assertEquals(listOf(0, 1), route.sectionsFor(WarningAddress(16, 1)))
-        assertEquals(listOf(0), route.sectionsFor(WarningAddress(16, 2)))
-        assertEquals(listOf(0), route.sectionsFor(WarningAddress(17, 1)))
+        val route = readCatalog("Борзя-Краснокаменск")
+        assertEquals(listOf(1, 2), route.sectionsFor(WarningAddress(9, 1)))
+        assertEquals(listOf(1, 2), route.sectionsFor(WarningAddress(16, 1)))
+        assertEquals(listOf(1), route.sectionsFor(WarningAddress(16, 2)))
+        assertEquals(listOf(1), route.sectionsFor(WarningAddress(17, 1)))
         val events = RouteWarningEvents(route, 21, reverse = false)
         val target = WarningAddress(1, 1)
         events.addLimit(RouteWarningLimit(1, target, target, null, 15))
-        events.addLimit(RouteWarningLimit(2, target, target, WarningRouteBinding(21, 1), 15))
+        events.addLimit(RouteWarningLimit(2, target, target, WarningRouteBinding(21, 2), 15))
         events.addLimit(RouteWarningLimit(3, target, target, WarningRouteBinding(22, 0), 15))
         assertEquals(1, events.unresolved)
         assertEquals(2, events.limits.single().id)
         val scheduler = MeasuredRouteWarnings()
         assertTrue(scheduler.update(route.atPoint(1), 20.0, 50.0, events.points, events.limits).advances.isEmpty())
-        assertTrue(scheduler.update(route.atPoint(124200), 20.0, 50.0, events.points, events.limits).advances.isEmpty())
+        assertTrue(scheduler.update(route.atPoint(40679 + 124200), 20.0, 50.0, events.points, events.limits).advances.isEmpty())
         assertEquals(2, scheduler.update(
-            route.atPoint(124400), 20.0, 50.0, events.points, events.limits
+            route.atPoint(40679 + 124400), 20.0, 50.0, events.points, events.limits
         ).advances.single().id)
     }
 
@@ -105,6 +107,173 @@ class RouteWarningDistanceTest {
         assertTrue(at(449.0).clips.isEmpty())
         assertEquals(listOf(8), at(-4.0).clips.map { it.slot })
         assertTrue(at(-5.0).clips.isEmpty())
+    }
+
+    @Test
+    fun gpsLossRequeuesOnlyPointWarningsThatDidNotStart() {
+        val route = readCatalog("moscow-st-petersburg")
+        val address = WarningAddress(211, 1)
+        val events = RouteWarningEvents(route, 1, reverse = false)
+        val target = route.resolve(address, null, false)!!
+        events.addBrake(RouteWarningPoint(1, address, null, "Проба тормозов"))
+        events.addPantograph(RouteWarningPoint(1, address, null, ""))
+        val scheduler = MeasuredRouteWarnings()
+        val position = target - 2950.0
+        val initial = scheduler.update(position, 20.0, 50.0, events.points, emptyList()).clips
+        val brake = initial.single { it.slot == 12 }
+        val pantograph = initial.single { it.slot == 13 }
+        scheduler.onClipAttempt(brake, started = true)
+        scheduler.dropQueuedPoints()
+
+        assertEquals(listOf(pantograph), scheduler.update(
+            position, 20.0, 50.0, events.points, emptyList()
+        ).clips)
+        scheduler.update(position, 20.0, 50.0, events.points.filter { it.slot != 13 }, emptyList())
+        assertFalse(scheduler.isClipCurrent(pantograph, position))
+    }
+
+    @Test
+    fun limitsCrossMileageResetInBothDirectionsWithTheirSavedEndpoints() {
+        data class Crossing(val file: String, val from: WarningAddress, val to: WarningAddress, val section: Int)
+        val routes = listOf(
+            Crossing("Борзя-Краснокаменск", WarningAddress(127, 2), WarningAddress(1, 1), 1),
+            Crossing("Борзя-Краснокаменск", WarningAddress(6583, 6), WarningAddress(1, 1), 0),
+            Crossing("Борзя-Приаргунск", WarningAddress(6583, 6), WarningAddress(1, 1), 0),
+            Crossing("Сковородино-Нерюнги", WarningAddress(7278, 3), WarningAddress(1, 1), 0),
+        )
+        for ((file, main, branch, section) in routes) {
+            val route = readCatalog(file)
+            for (reverse in listOf(false, true)) {
+                val start = if (reverse) branch else main
+                val finish = if (reverse) main else branch
+                val options = route.rangeSections(start, finish, reverse)
+                val startSection = if (reverse) section + 1 else section
+                val finishSection = if (reverse) section else section + 1
+                val crossReset = options.single { it.start == startSection && it.finish == finishSection }
+                if (file == "Борзя-Краснокаменск" && section == 0) {
+                    assertEquals(2, options.size)
+                } else {
+                    assertEquals(1, options.size)
+                }
+                val events = RouteWarningEvents(route, 3, reverse)
+                val binding = WarningRouteBinding(3, crossReset.start, crossReset.finish)
+                events.addLimit(RouteWarningLimit(5, start, finish, binding, 25))
+                val limit = events.limits.single()
+                assertTrue(file, limit.end - limit.start in 1.0..450.0)
+                val frame = MeasuredRouteWarnings().update(
+                    limit.start - 1995, 20.0, 50.0, emptyList(), events.limits,
+                )
+                assertEquals(listOf(limit), frame.advances)
+            }
+        }
+    }
+
+    @Test
+    fun petersburgAcrossShortcutUsesPhysicalLengthInSpeech() {
+        val route = readCatalog("moscow-st-petersburg")
+        val beforeShortcut = WarningAddress(205, 1)
+        val afterShortcut = WarningAddress(210, 10)
+        val missing = WarningAddress(210, 1)
+        assertTrue(route.rangeSections(beforeShortcut, missing, reverse = false).isEmpty())
+        assertTrue(route.rangeSections(missing, beforeShortcut, reverse = true).isEmpty())
+        for (reverse in listOf(false, true)) {
+            val start = if (reverse) afterShortcut else beforeShortcut
+            val finish = if (reverse) beforeShortcut else afterShortcut
+            val section = route.rangeSections(start, finish, reverse).single()
+            val events = RouteWarningEvents(route, 3, reverse)
+            events.addLimit(RouteWarningLimit(5, start, finish, WarningRouteBinding(3, section.start, section.finish), 25))
+            val event = events.limits.single()
+            val length = event.end - event.start
+            assertEquals(1117.3, length, 0.1)
+            assertTrue(event.limit.speechParts().section.endsWith("Длиной один километр сто метров."))
+        }
+    }
+
+    @Test
+    fun mileageCorrectionsAreIndependentAtTheSameAddressOnBothBranches() {
+        val route = readCatalog("Борзя-Краснокаменск")
+        val ranges = route.mileageRanges()
+        val firstPicket = WarningAddress(9, 1)
+        val common = 40679 + 8001
+        val branch = 40679 + 126292 + 8001
+        assertEquals(route.atPoint(common), route.resolve(firstPicket, 1, false)!!, 0.001)
+        assertEquals(route.atPoint(branch), route.resolve(firstPicket, 2, false)!!, 0.001)
+        assertEquals(1, route.sectionAt(common))
+        assertEquals(2, route.sectionAt(branch))
+        val old = MileageMark(8001, 8121)
+        val legacy = RouteMileageCorrections(listOf(old, MileageMark(20_000, 20_050)), ranges)
+        assertEquals(8001.0, legacy.correctedMeters(8001.0, 1), 0.001)
+        assertEquals(8001.0, legacy.correctedMeters(8001.0, 2), 0.001)
+        assertEquals(20_050.0, legacy.correctedMeters(20_000.0, 1), 0.001)
+        val marks = listOf(old.copy(section = 1), MileageMark(8001, 7951, section = 2))
+        assertTrue(RouteMileageCorrections.isValid(marks))
+        val corrections = RouteMileageCorrections(marks, ranges)
+        assertEquals(8121.0, corrections.correctedMeters(8001.0, 1), 0.001)
+        assertEquals(7951.0, corrections.correctedMeters(8001.0, 2), 0.001)
+        val remaining = RouteMileageCorrections(marks.drop(1), ranges)
+        assertEquals(8001.0, remaining.correctedMeters(8001.0, 1), 0.001)
+        assertEquals(7951.0, remaining.correctedMeters(8001.0, 2), 0.001)
+    }
+
+    @Test
+    fun mileageCorrectionsStayOnTheirSideOfTheKharanorReset() {
+        for ((file, title) in listOf(
+            "Борзя-Краснокаменск" to "Борзя — Краснокаменск",
+            "Борзя-Приаргунск" to "Борзя — Приаргунск",
+        )) {
+            val profile = checkNotNull(RouteWarningProfile.forTitle(title))
+            assertTrue(profile.mileageUsesSections)
+            assertEquals("Борзя — Харанор", profile.sectionName(0))
+            val route = readCatalog(file)
+            val ranges = route.mileageRanges()
+            assertEquals(6541900..6582578, ranges.first())
+            assertEquals(0, ranges[1].first)
+            assertEquals(0, route.sectionAt(40678))
+            assertEquals(1, route.sectionAt(40679))
+            assertTrue(route.atPoint(40679) - route.atPoint(40678) in 10.0..12.0)
+            val before = MileageMark(6582578, 6582628, section = 0)
+            val after = MileageMark(0, 30, section = 1)
+            val beforeOnly = RouteMileageCorrections(listOf(before), ranges)
+            assertEquals(0.0, beforeOnly.correctedMeters(0.0, 1), 0.001)
+            val afterOnly = RouteMileageCorrections(listOf(after), ranges)
+            assertEquals(6582578.0, afterOnly.correctedMeters(6582578.0, 0), 0.001)
+            val corrections = RouteMileageCorrections(listOf(before, after), ranges)
+            assertEquals(6582628.0, corrections.correctedMeters(6582578.0, 0), 0.001)
+            assertEquals(30.0, corrections.correctedMeters(0.0, 1), 0.001)
+        }
+    }
+
+    @Test
+    fun allMeasuredWarningTypesUsePhysicalPositionsAtKharanor() {
+        val customFields = listOf(
+            "Нейтральная вставка", "Посадка бригады", "Высадка бригады", "Включите саут",
+            "Выключите саут", "Впереди блокпост", "Правильность пути", "Переезд",
+        )
+        for (file in listOf("Борзя-Краснокаменск", "Борзя-Приаргунск")) {
+            val route = readCatalog(file)
+            for (reverse in listOf(false, true)) {
+                val address = if (reverse) WarningAddress(6583, 6) else WarningAddress(1, 1)
+                val binding = WarningRouteBinding(1, if (reverse) 0 else 1)
+                val events = RouteWarningEvents(route, 1, reverse)
+                customFields.forEachIndexed { index, kind ->
+                    events.addCustomField(RouteWarningPoint(index, address, binding, kind))
+                }
+                events.addBrake(RouteWarningPoint(9, address, binding, "Проба тормозов"))
+                events.addBrake(RouteWarningPoint(10, address, binding, "Оживление тормозов"))
+                events.addPantograph(RouteWarningPoint(11, address, binding, ""))
+                val target = events.points.first().target
+                val scheduler = MeasuredRouteWarnings()
+                fun at(before: Int) = scheduler.update(target - before, 25.0, 1044.0, events.points, emptyList())
+                    .clips.map { it.slot }.sorted()
+                assertTrue(at(4001).isEmpty())
+                assertEquals(listOf(12, 12), at(3995))
+                assertEquals(listOf(13), at(2995))
+                assertEquals(listOf(11), at(795))
+                assertEquals(listOf(9, 10), at(495))
+                assertEquals((1..8).toList(), at(-5))
+                assertTrue(at(-10).isEmpty())
+            }
+        }
     }
 
     private fun readCatalog(name: String): RouteWarningDistance {

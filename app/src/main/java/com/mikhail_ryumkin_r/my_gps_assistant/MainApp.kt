@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.annotation.StringRes
 import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbHelper
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.MainDb
+import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.RecordingDraftStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -12,6 +13,7 @@ import kotlinx.coroutines.withContext
 
 class MainApp : Application() {
     val database by lazy { MainDb.getDatabase(this) }
+    internal val recordingDraft by lazy { RecordingDraftStore(database.getDao()) }
     private val startupMutex = Mutex()
     private var databasesReady = false
 

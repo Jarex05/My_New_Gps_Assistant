@@ -19,6 +19,7 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
         db?.execSQL(MyDbNameClass.CREATE_TABLE_CUSTOM_FIELD_CHET)
         db?.execSQL(MyDbNameClass.CREATE_TABLE_CUSTOM_FIELD_NECHET)
         db?.let(::addWarningRoutes)
+        db?.let(::addWarningRangeEnds)
     }
 
     // # Кодекс: обновляем схему без удаления сохранённых маршрутных отметок.
@@ -44,6 +45,7 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
             addColumnIfMissing(db, MyDbNameClass.TABLE_NAME_LIMITATIONS_NECHET, MyDbNameClass.COLUMN_LIMITATION_SOURCE)
         }
         if (oldVersion < 7 && newVersion >= 7) addWarningRoutes(db)
+        if (oldVersion < 8 && newVersion >= 8) addWarningRangeEnds(db)
     }
 
     private fun addWarningRoutes(db: SQLiteDatabase) {
@@ -57,6 +59,11 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
             addColumnIfMissing(db, table, WARNING_ROUTE_ID)
             addColumnIfMissing(db, table, WARNING_SECTION)
         }
+    }
+
+    private fun addWarningRangeEnds(db: SQLiteDatabase) {
+        addColumnIfMissing(db, MyDbNameClass.TABLE_NAME_LIMITATIONS_CHET, WARNING_FINISH_SECTION)
+        addColumnIfMissing(db, MyDbNameClass.TABLE_NAME_LIMITATIONS_NECHET, WARNING_FINISH_SECTION)
     }
 
     private fun migrateBrakeType(db: SQLiteDatabase, table: String, oldColumn: String, newColumn: String) {

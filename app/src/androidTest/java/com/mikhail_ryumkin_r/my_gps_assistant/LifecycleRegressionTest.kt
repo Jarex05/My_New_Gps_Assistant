@@ -115,6 +115,7 @@ class LifecycleRegressionTest {
                     it.supportFragmentManager.beginTransaction()
                         .replace(R.id.frame_layout, RecordingARouteFragment()).commitNow()
                 }
+                scenario.await { it.findViewById<View>(R.id.fStartStopRecording)?.isEnabled == true }
                 scenario.tapTwice(R.id.fStartStopRecording)
                 scenario.await { !MyLocationServiceRecording.launcher.pendingStart && !MyLocationServiceRecording.isRunningRecording }
             } finally {

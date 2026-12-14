@@ -221,6 +221,9 @@ class AdvanceLimitationTest {
             val opening = shared.copy(speed = speed).speechParts().speed
             val continuousOpening = fragments.getValue("через два километра , ограничение скорости $spokenSpeed")
             assertTrue(renderBogdanSpeech(opening, fragments).contentEquals(continuousOpening))
+            val nearby = "Впереди ограничение скорости $spokenSpeed."
+            assertEquals(nearby, shared.copy(speed = speed).speechParts(nearTwoKilometers = false).speed)
+            assertTrue(renderBogdanSpeech(nearby, fragments).isNotEmpty())
             val continuousLimit = fragments.getValue("действует ограничение скорости $spokenSpeed")
             val laterPicket = shared.copy(speed = speed, startPicket = 3)
             val audio = renderBogdanSpeech(laterPicket.speechParts(shared).speed, fragments)

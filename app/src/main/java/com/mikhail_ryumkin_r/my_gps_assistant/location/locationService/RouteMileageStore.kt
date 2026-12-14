@@ -16,7 +16,8 @@ internal class RouteMileageStore(context: Context) {
             List(entries.length()) { index ->
                 val entry = entries.getJSONArray(index)
                 val reference = if (entry.isNull(1)) null else entry.getInt(1)
-                MileageMark(entry.getInt(0), reference, entry.optBoolean(2, reference != null))
+                val section = if (entry.isNull(3)) null else entry.getInt(3)
+                MileageMark(entry.getInt(0), reference, entry.optBoolean(2, reference != null), section)
             }.takeIf { RouteMileageCorrections.isValid(it) }.orEmpty().sortedBy { it.routeMeters }
         } catch (_: JSONException) {
             emptyList()
@@ -36,6 +37,7 @@ internal class RouteMileageStore(context: Context) {
                             .put(mark.routeMeters)
                             .put(mark.referenceMeters ?: JSONObject.NULL)
                             .put(mark.referenceNeedsReview)
+                            .put(mark.section ?: JSONObject.NULL)
                     )
                 }
                 putString(routeId.toString(), entries.toString())

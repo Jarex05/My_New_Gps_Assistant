@@ -5,7 +5,6 @@ import java.io.Serializable
 
 data class LocationModelRecording(
     val speedRecording: Float = 0.0f,
-    val sbL: StringBuilder,
     val distance1Recording: Float = 0.0f,
     val distance2Recording: Float = 0.0f,
     val geoPointsList: ArrayList<GeoPoint>,

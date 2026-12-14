@@ -64,7 +64,9 @@ object DialogManager {
         context: Context,
         scope: CoroutineScope,
         distance: String,
+        recovered: Boolean,
         onDismiss: () -> Unit,
+        discardTrack: suspend () -> Unit,
         saveTrack: suspend (String) -> Unit
     ): AlertDialog {
         val binding = SaveDialogBinding.inflate(LayoutInflater.from(context), null, false)
@@ -72,7 +74,8 @@ object DialogManager {
         // # Кодекс: случайное нажатие снаружи или кнопка «Назад» не закрывают черновик.
         dialog.setCancelable(false)
         dialog.setCanceledOnTouchOutside(false)
-        binding.tvDistance.text = context.getString(R.string.track_save_distance, distance)
+        val distanceText = if (recovered) R.string.track_recovered_distance else R.string.track_save_distance
+        binding.tvDistance.text = context.getString(distanceText, distance)
 
         fun setSaving(saving: Boolean) {
             binding.bSave.isEnabled = !saving
@@ -111,7 +114,21 @@ object DialogManager {
             .setTitle(R.string.track_discard_title)
             .setMessage(R.string.track_discard_message)
             .setNegativeButton(R.string.track_discard_keep, null)
-            .setPositiveButton(R.string.track_discard_confirm) { _, _ -> dialog.dismiss() }
+            .setPositiveButton(R.string.track_discard_confirm) { _, _ ->
+                setSaving(true)
+                scope.launch {
+                    try {
+                        discardTrack()
+                        dialog.dismiss()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("DialogManager", "Не удалось удалить черновик маршрута", e)
+                        setSaving(false)
+                        Toast.makeText(context, R.string.track_discard_failed, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
             .create()
         binding.bCancel.setOnClickListener {
             if (dialog.isShowing && binding.bCancel.isEnabled && !discardDialog.isShowing) {

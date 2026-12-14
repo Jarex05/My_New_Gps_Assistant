@@ -4,20 +4,24 @@ import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFilePoint
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.routeGeometryDistance
 import kotlin.math.abs
 
-internal enum class RouteWarningProfile {
-    PETERSBURG, KRASNOKAMENSK, NERYUNGRI;
+internal enum class RouteWarningProfile(private vararg val sectionNames: String) {
+    PETERSBURG,
+    KRASNOKAMENSK("Харанор — Урулюнгуй", "Урулюнгуй — Краснокаменск"),
+    NERYUNGRI,
+    BORZYA_KRASNOKAMENSK("Борзя — Харанор", "Харанор — Урулюнгуй", "Урулюнгуй — Краснокаменск"),
+    BORZYA_PRIARGUNSK("Борзя — Харанор", "Харанор — Приаргунск");
 
-    fun sectionName(index: Int): String = when {
-        this == KRASNOKAMENSK && index == 0 -> "Харанор — Урулюнгуй"
-        this == KRASNOKAMENSK && index == 1 -> "Урулюнгуй — Краснокаменск"
-        else -> "Участок ${index + 1}"
-    }
+    val mileageUsesSections: Boolean get() = sectionNames.isNotEmpty()
+
+    fun sectionName(index: Int): String = sectionNames.getOrNull(index) ?: "Участок ${index + 1}"
 
     companion object {
         fun forTitle(title: String?): RouteWarningProfile? =
             when (title?.lowercase()?.filter(Char::isLetter)) {
                 "москвасанктпетербург" -> PETERSBURG
                 "хараноркраснокаменск" -> KRASNOKAMENSK
+                "борзякраснокаменск" -> BORZYA_KRASNOKAMENSK
+                "борзяприаргунск" -> BORZYA_PRIARGUNSK
                 "сковородинонерюнги", "сковородинонерюнгри" -> NERYUNGRI
                 else -> null
             }
@@ -29,12 +33,23 @@ internal data class WarningAddress(val kilometer: Int, val picket: Int) {
     val firstMeter: Int get() = (kilometer - 1) * 1000 + (picket - 1) * 100 + 1
 }
 
+internal data class WarningRangeSections(val start: Int, val finish: Int)
+
 internal class RouteWarningDistance private constructor(
     private val mileage: IntArray,
     private val alongRoute: DoubleArray,
     private val sections: List<IntRange>,
 ) {
     fun atPoint(index: Int): Double = alongRoute[index]
+
+    fun sectionAt(pointIndex: Int): Int? =
+        sections.indexOfFirst { pointIndex in it }.takeIf { it >= 0 }
+
+    fun mileageRanges(): List<IntRange> = sections.map { section ->
+        val first = mileage[section.first]
+        val last = mileage[section.last]
+        minOf(first, last)..maxOf(first, last)
+    }
 
     fun reverseFor(oddDirection: Boolean): Boolean {
         val first = sections.first()
@@ -76,11 +91,25 @@ internal class RouteWarningDistance private constructor(
         finish: WarningAddress,
         sectionIndex: Int?,
         reverse: Boolean,
+        finishSection: Int? = null,
     ): Pair<Double, Double>? {
         val from = resolve(start, sectionIndex, reverse) ?: return null
-        val endSection = sectionIndex?.takeIf { it in sectionsFor(finish) }
+        val endSection = finishSection ?: sectionIndex?.takeIf { it in sectionsFor(finish) }
         val to = resolve(finish, endSection, reverse, end = true) ?: return null
         return (from to to).takeIf { if (reverse) from >= to else from <= to }
+    }
+
+    fun rangeSections(start: WarningAddress, finish: WarningAddress, reverse: Boolean): List<WarningRangeSections> {
+        val finishSections = sectionsFor(finish)
+        return sectionsFor(start).flatMap { startSection ->
+            // Equal addresses in the form specify one picket on the chosen section.
+            val candidates = if (start == finish) listOf(startSection) else finishSections
+            candidates.mapNotNull { finishSection ->
+                resolveRange(start, finish, startSection, reverse, finishSection)?.let {
+                    WarningRangeSections(startSection, finishSection)
+                }
+            }
+        }
     }
 
     private fun availableMeters(address: WarningAddress, section: IntRange): IntRange? {

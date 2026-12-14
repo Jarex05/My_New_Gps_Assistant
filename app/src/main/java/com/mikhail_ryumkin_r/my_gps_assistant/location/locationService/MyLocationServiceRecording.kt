@@ -36,6 +36,8 @@ import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.FragmentMod
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.FragmentModelPlus
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationModelRecording
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
+import com.mikhail_ryumkin_r.my_gps_assistant.MainApp
+import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.RecordingDraftPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,7 +48,7 @@ import org.osmdroid.util.GeoPoint
 
 @Suppress("DEPRECATION")
 class MyLocationServiceRecording : Service() {
-    private var sbL = StringBuilder()
+    private val draft by lazy { (application as MainApp).recordingDraft }
     private var distance1Recording: Float = 0.0f
     private var distance2Recording: Float = 0.0f
     private var distance3Recording: Float = 0.0f
@@ -114,11 +116,11 @@ class MyLocationServiceRecording : Service() {
         val accepted = launcher.accept(intent)
         try {
             startNotificationRecording()
-            if (!accepted) {
+            if (!accepted || intent == null) {
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
-            if (isRunningRecording) return START_STICKY
+            if (isRunningRecording) return START_NOT_STICKY
             startLocationUpdatesRecording()
         } catch (e: SecurityException) {
             return rejectRecording(startId, e)
@@ -129,7 +131,7 @@ class MyLocationServiceRecording : Service() {
         distance2Recording = SharedPref.Companion.getValueKmAddd(baseContext).toFloat()
         distance3Recording = SharedPref.Companion.getValueKmAddd(baseContext).toFloat()
         isRunningRecording = true
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun rejectRecording(startId: Int, error: RuntimeException): Int {
@@ -154,9 +156,8 @@ class MyLocationServiceRecording : Service() {
         broadcasts.unregisterReceiver(receiverMinus)
         recordingScope.cancel()
         locProviderRecording.removeLocationUpdates(locCallbackRecording)
-        // # Кодекс: экран сохраняет отдельный снимок, а сервис отпускает буферы записи.
+        // The draft stays in Room when the service releases the map preview.
         geoPointsList = arrayListOf()
-        sbL = StringBuilder()
         super.onDestroy()
     }
 
@@ -1305,13 +1306,23 @@ class MyLocationServiceRecording : Service() {
 
                 // # Кодекс: в файл и на карту попадают только принятые точки маршрута.
                 if (update.recordPoint) {
+                    if (!draft.append(RecordingDraftPoint(
+                            currentLocationRecording.latitude, currentLocationRecording.longitude, distance1Recording,
+                        ))
+                    ) {
+                        stopRecording(this@MyLocationServiceRecording)
+                        android.widget.Toast.makeText(
+                            applicationContext, R.string.recording_draft_write_failed, android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                        LocalBroadcastManager.getInstance(applicationContext)
+                            .sendBroadcast(Intent(RECORDING_DRAFT_WRITE_FAILED))
+                        return
+                    }
                     geoPointsList.add(GeoPoint(currentLocationRecording.latitude, currentLocationRecording.longitude))
-                    sbL.append("${currentLocationRecording.latitude}, ${currentLocationRecording.longitude}, $distance1Recording /")
                 }
 
                 val locModelRecording = LocationModelRecording(
                     update.speedMetersPerSecond,
-                    sbL,
                     distance1Recording,
                     distance2Recording,
                     geoPointsList,
@@ -1579,9 +1590,17 @@ class MyLocationServiceRecording : Service() {
 
     companion object{
         const val LOC_MODEL_INTENT_RECORDING = "loc_model_intent_recording"
+        internal const val RECORDING_DRAFT_WRITE_FAILED = "recording_draft_write_failed"
         const val CHANNEL_ID_RECORDING_CHET = "channel_1_Recording_chet"
         const val CHANNEL_ID_RECORDING_NECHET = "channel_1_Recording_nechet"
         internal val launcher = ForegroundLaunch(MyLocationServiceRecording::class.java)
         var isRunningRecording = false
+            private set
+
+        internal fun stopRecording(context: Context) {
+            // Stop accepting fixes before the screen waits for the queued writes.
+            isRunningRecording = false
+            launcher.stop(context)
+        }
     }
 }

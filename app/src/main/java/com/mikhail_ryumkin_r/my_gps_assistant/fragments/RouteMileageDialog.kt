@@ -6,12 +6,16 @@ import android.text.InputType
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.SimpleAdapter
 import android.widget.TextView
 import android.widget.Toast
 import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.KlubMileage
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageMark
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageStore
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningProfile
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.sectionsForMileage
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.withKnownMileageSections
 import kotlin.math.roundToInt
 
 internal class RouteMileageDialog(
@@ -20,13 +24,16 @@ internal class RouteMileageDialog(
     private val routeTitle: String,
     private val exportFile: () -> Unit,
     private val importFile: () -> Unit,
-    private val currentRouteMeters: () -> Int?,
+    private val mileageRanges: List<IntRange>?,
+    private val profile: RouteWarningProfile?,
+    private val currentMark: () -> MileageMark?,
 ) {
     private val store = RouteMileageStore(context)
     private var dialog: AlertDialog? = null
+    private fun loadMarks() = store.load(routeId).withKnownMileageSections(mileageRanges)
 
     fun show() {
-        val marks = store.load(routeId)
+        val marks = loadMarks()
         val builder = AlertDialog.Builder(context)
             .setTitle(context.getString(R.string.mileage_route_title, routeTitle))
             .setNegativeButton(android.R.string.cancel, null)
@@ -44,8 +51,20 @@ internal class RouteMileageDialog(
                     else -> context.getString(R.string.mileage_mark, raw, address(reference), reference - mark.routeMeters)
                 }
             }
-            val adapter = ArrayAdapter(builder.context, R.layout.item_mileage_mark, descriptions)
-            builder.setAdapter(adapter) { _, index -> edit(marks[index]) }
+            val adapter = if (mileageRanges == null) {
+                ArrayAdapter(builder.context, R.layout.item_mileage_mark, descriptions)
+            } else {
+                SimpleAdapter(
+                    builder.context,
+                    marks.zip(descriptions).map { (mark, description) ->
+                        mapOf("reading" to description, "section" to sectionLabel(mark.section))
+                    },
+                    R.layout.item_mileage_section_mark,
+                    arrayOf("reading", "section"),
+                    intArrayOf(R.id.mileage_mark_reading, R.id.mileage_mark_section),
+                )
+            }
+            builder.setAdapter(adapter) { _, index -> openMark(marks[index]) }
         }
         dialog = builder.show()
     }
@@ -70,24 +89,42 @@ internal class RouteMileageDialog(
     }
 
     private fun record() {
-        val routeMeters = currentRouteMeters()
-        if (routeMeters == null) {
+        val mark = currentMark()
+        if (mark == null || (mileageRanges != null && mark.section == null)) {
             Toast.makeText(context, R.string.mileage_wait_for_fix, Toast.LENGTH_SHORT).show()
             show()
             return
         }
-        val marks = store.load(routeId)
-        val existing = marks.firstOrNull { it.routeMeters == routeMeters }
+        val marks = loadMarks()
+        val existing = marks.firstOrNull { it.position == mark.position }
         if (existing != null) {
             edit(existing)
         } else {
-            val mark = MileageMark(routeMeters)
             store.save(routeId, marks + mark)
             edit(mark)
         }
     }
 
-    private fun edit(mark: MileageMark) {
+    private fun sectionLabel(section: Int?): String = section?.let { profile?.sectionName(it) }
+        ?: context.getString(R.string.mileage_section_pending)
+
+    private fun openMark(mark: MileageMark) {
+        val ranges = mileageRanges
+        if (ranges == null || mark.section != null) {
+            edit(mark)
+            return
+        }
+        val sections = ranges.sectionsForMileage(mark.routeMeters)
+        val builder = AlertDialog.Builder(context)
+            .setTitle(R.string.mileage_choose_section)
+            .setNegativeButton(R.string.mileage_back) { _, _ -> show() }
+            .setNeutralButton(R.string.mileage_delete) { _, _ -> confirmDelete(mark) }
+        if (sections.isEmpty()) builder.setMessage(R.string.mileage_section_unavailable)
+        else builder.setItems(sections.map(::sectionLabel).toTypedArray()) { _, index -> edit(mark, sections[index]) }
+        dialog = builder.show()
+    }
+
+    private fun edit(mark: MileageMark, section: Int? = mark.section) {
         val kilometer = numberField(R.string.mileage_kilometer)
         val meter = numberField(R.string.mileage_meter)
         mark.enteredReferenceMeters?.let {
@@ -102,6 +139,7 @@ internal class RouteMileageDialog(
             addView(TextView(context).apply {
                 text = context.getString(R.string.mileage_map_reading, address(mark.routeMeters))
             })
+            if (section != null) addView(TextView(context).apply { text = sectionLabel(section) })
             addView(kilometer)
             addView(meter)
             if (mark.referenceNeedsReview) {
@@ -125,9 +163,15 @@ internal class RouteMileageDialog(
                 meters == null || meters !in KlubMileage.meters ->
                     meter.error = context.getString(R.string.mileage_meter_error)
                 else -> {
-                    val updated = MileageMark(mark.routeMeters, KlubMileage(km, meters).routeMeters)
-                    val marks = store.load(routeId).filterNot { it.routeMeters == mark.routeMeters }
-                    if (store.save(routeId, marks + updated)) {
+                    val updated = mark.copy(
+                        referenceMeters = KlubMileage(km, meters).routeMeters,
+                        referenceNeedsReview = false,
+                        section = section,
+                    )
+                    val marks = loadMarks().filterNot { it.position == mark.position }
+                    if (marks.any { it.position == updated.position }) {
+                        meter.error = context.getString(R.string.mileage_section_mark_exists)
+                    } else if (store.save(routeId, marks + updated)) {
                         editor.dismiss()
                         show()
                     } else {
@@ -141,10 +185,11 @@ internal class RouteMileageDialog(
 
     private fun confirmDelete(mark: MileageMark) {
         dialog = AlertDialog.Builder(context)
-            .setMessage(context.getString(R.string.mileage_confirm_delete, address(mark.routeMeters)))
-            .setNegativeButton(android.R.string.cancel) { _, _ -> edit(mark) }
+            .setMessage(context.getString(R.string.mileage_confirm_delete, address(mark.routeMeters)) +
+                if (mileageRanges == null) "" else "\n${sectionLabel(mark.section)}")
+            .setNegativeButton(android.R.string.cancel) { _, _ -> openMark(mark) }
             .setPositiveButton(R.string.mileage_delete) { _, _ ->
-                store.save(routeId, store.load(routeId).filterNot { it.routeMeters == mark.routeMeters })
+                store.save(routeId, loadMarks().filterNot { it.position == mark.position })
                 show()
             }
             .show()

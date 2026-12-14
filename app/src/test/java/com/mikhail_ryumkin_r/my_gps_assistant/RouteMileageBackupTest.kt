@@ -8,6 +8,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMile
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFileFormat
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.EOFException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,6 +80,31 @@ class RouteMileageBackupTest {
         assertThrows(IllegalArgumentException::class.java) {
             RouteMileageBackup.readFrom((file + 0.toByte()).inputStream())
         }
+    }
+
+    @Test
+    fun backupPreservesTwoSectionsAndReadsOldUnassignedMarks() {
+        val route = MileageBackupRoute.forTrack(folder.root, vladivostok) {}
+        val legacyBytes = ByteArrayOutputStream().apply {
+            DataOutputStream(this).use { output ->
+                output.writeInt(0x524D494C)
+                output.writeInt(1)
+                output.writeUTF(route.title)
+                output.write(route.pointsDigest)
+                output.writeInt(1)
+                output.writeInt(8001)
+                output.writeInt(8121)
+                output.writeBoolean(false)
+            }
+        }.toByteArray()
+        val legacy = RouteMileageBackup.readFrom(legacyBytes.inputStream()).marks.single()
+        assertEquals(MileageMark(8001, 8121), legacy)
+        val common = legacy.copy(section = 0)
+        val branch = MileageMark(8001, 7951, section = 1)
+        val backup = RouteMileageBackup(route, listOf(common, branch))
+        val restored = RouteMileageBackup.readFrom(encode(backup).inputStream())
+        assertEquals(listOf(common, branch), restored.marks)
+        assertEquals(listOf(branch), restored.additionalMarks(listOf(common)))
     }
 
     private fun encode(backup: RouteMileageBackup): ByteArray =
