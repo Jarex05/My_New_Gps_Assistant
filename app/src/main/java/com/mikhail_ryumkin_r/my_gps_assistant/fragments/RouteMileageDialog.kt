@@ -3,9 +3,11 @@ package com.mikhail_ryumkin_r.my_gps_assistant.fragments
 import android.app.AlertDialog
 import android.content.Context
 import android.text.InputType
+import android.view.View.MeasureSpec
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.SimpleAdapter
 import android.widget.TextView
 import android.widget.Toast
@@ -64,7 +66,21 @@ internal class RouteMileageDialog(
                     intArrayOf(R.id.mileage_mark_reading, R.id.mileage_mark_section),
                 )
             }
-            builder.setAdapter(adapter) { _, index -> openMark(marks[index]) }
+            val screen = context.resources.configuration.screenHeightDp
+            val height = (screen * 0.45f * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+            val list = object : ListView(builder.context) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    val available = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) height
+                    else minOf(height, MeasureSpec.getSize(heightMeasureSpec))
+                    super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST))
+                }
+            }
+            list.adapter = adapter
+            list.setOnItemClickListener { _, _, index, _ ->
+                dismiss()
+                openMark(marks[index])
+            }
+            builder.setView(list)
         }
         dialog = builder.show()
     }
@@ -78,6 +94,7 @@ internal class RouteMileageDialog(
         val actions = buildList<Pair<Int, () -> Unit>> {
             if (hasMarks) add(R.string.mileage_export to exportFile)
             add(R.string.mileage_import to importFile)
+            if (hasMarks) add(R.string.mileage_delete_all to ::confirmDeleteAll)
         }
         dialog = AlertDialog.Builder(context)
             .setTitle(routeTitle)
@@ -85,6 +102,18 @@ internal class RouteMileageDialog(
                 actions[index].second()
             }
             .setNegativeButton(R.string.mileage_back) { _, _ -> show() }
+            .show()
+    }
+
+    private fun confirmDeleteAll() {
+        dialog = AlertDialog.Builder(context)
+            .setTitle(R.string.mileage_delete_all)
+            .setMessage(context.getString(R.string.mileage_confirm_delete_all, routeTitle))
+            .setNegativeButton(android.R.string.cancel) { _, _ -> showFileActions(loadMarks().isNotEmpty()) }
+            .setPositiveButton(R.string.mileage_delete_all) { _, _ ->
+                store.save(routeId, emptyList())
+                show()
+            }
             .show()
     }
 
@@ -145,7 +174,7 @@ internal class RouteMileageDialog(
             if (mark.referenceNeedsReview) {
                 addView(TextView(context).apply { setText(R.string.mileage_review_reference) })
             }
-            addView(TextView(context).apply { setText(R.string.mileage_next_start) })
+            addView(TextView(context).apply { setText(R.string.mileage_live_update) })
         }
         val editor = AlertDialog.Builder(context)
             .setTitle(R.string.mileage_reference)

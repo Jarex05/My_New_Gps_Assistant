@@ -65,8 +65,8 @@ internal class RouteMileageCorrections(
         if (index >= 0) return anchors[index].referenceMeters!!.toDouble()
 
         val next = -index - 1
-        if (next == 0) return taper(routeMeters, anchors.first(), -1)
-        if (next == anchors.size) return taper(routeMeters, anchors.last(), 1)
+        if (next == 0) return extend(routeMeters, anchors.first())
+        if (next == anchors.size) return extend(routeMeters, anchors.last())
 
         val start = anchors[next - 1]
         val end = anchors[next]
@@ -74,14 +74,12 @@ internal class RouteMileageCorrections(
         return start.referenceMeters!! + fraction * (end.referenceMeters!! - start.referenceMeters)
     }
 
-    private fun taper(routeMeters: Double, anchor: MileageMark, direction: Int): Double {
+    private fun extend(routeMeters: Double, anchor: MileageMark): Double {
         val offset = anchor.referenceMeters!! - anchor.routeMeters
-        // Keep the corrected mileage increasing even when the offset is larger than a kilometer.
-        val taperLength = maxOf(1000, abs(offset) + 1)
-        val fraction = (1 - direction * (routeMeters - anchor.routeMeters) / taperLength)
-            .coerceIn(0.0, 1.0)
-        return (routeMeters + offset * fraction).coerceIn(0.0, MAX_ROUTE_METERS.toDouble())
+        return (routeMeters + offset).coerceIn(0.0, MAX_ROUTE_METERS.toDouble())
     }
+
+    fun hasSameAnchors(other: RouteMileageCorrections): Boolean = anchorsBySection == other.anchorsBySection
 
     companion object {
         fun isValid(marks: List<MileageMark>): Boolean {
@@ -98,5 +96,44 @@ internal class RouteMileageCorrections(
                     }
                 }
         }
+    }
+}
+
+internal class LiveMileageCorrections(private var corrections: RouteMileageCorrections = RouteMileageCorrections()) {
+    private data class Transition(val section: Int?, val origin: Double, val difference: Double) {
+        val length = maxOf(500.0, abs(difference) * 2)
+    }
+
+    private var transition: Transition? = null
+    private var lastSection: Int? = null
+    private var hasReading = false
+    val isEnabled: Boolean get() = corrections.isEnabled || transition != null
+
+    fun update(next: RouteMileageCorrections, meters: Double, section: Int?) {
+        if (corrections.hasSameAnchors(next)) return
+        val before = correctedMeters(meters, section)
+        val difference = before - next.correctedMeters(meters, section)
+        transition = if (hasReading && lastSection == section && difference != 0.0) {
+            Transition(section, meters, difference)
+        } else null
+        corrections = next
+    }
+
+    fun read(meters: Double, section: Int?): Double {
+        val result = correctedMeters(meters, section)
+        lastSection = section
+        hasReading = true
+        val pending = transition
+        if (pending != null && (pending.section != section || abs(meters - pending.origin) >= pending.length)) {
+            transition = null
+        }
+        return result
+    }
+
+    private fun correctedMeters(meters: Double, section: Int?): Double {
+        val target = corrections.correctedMeters(meters, section)
+        val pending = transition?.takeIf { it.section == section } ?: return target
+        val remaining = (1 - abs(meters - pending.origin) / pending.length).coerceIn(0.0, 1.0)
+        return (target + pending.difference * remaining).coerceIn(0.0, MAX_ROUTE_METERS.toDouble())
     }
 }

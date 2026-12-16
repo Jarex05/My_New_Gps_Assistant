@@ -2,6 +2,7 @@ package com.mikhail_ryumkin_r.my_gps_assistant
 
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageMark
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.KlubMileage
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.LiveMileageCorrections
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.EvenRoutePicket
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageCorrections
 import org.junit.Assert.assertEquals
@@ -60,25 +61,45 @@ class RouteMileageCorrectionsTest {
     }
 
     @Test
-    fun draftsAreIgnoredAndCorrectionTapersOutsideAnchors() {
+    fun draftsAreIgnoredAndOuterCorrectionHoldsOverLongDistances() {
         val corrections = RouteMileageCorrections(
             listOf(MileageMark(9_000), MileageMark(10_000, 10_200), MileageMark(11_000))
         )
-        assertEquals(9_000.0, corrections.correctedMeters(9_000.0), 0.0001)
-        assertEquals(9_600.0, corrections.correctedMeters(9_500.0), 0.0001)
+        assertEquals(9_200.0, corrections.correctedMeters(9_000.0), 0.0001)
+        assertEquals(9_700.0, corrections.correctedMeters(9_500.0), 0.0001)
         assertEquals(10_200.0, corrections.correctedMeters(10_000.0), 0.0001)
-        assertEquals(10_600.0, corrections.correctedMeters(10_500.0), 0.0001)
-        assertEquals(11_000.0, corrections.correctedMeters(11_000.0), 0.0001)
+        assertEquals(10_700.0, corrections.correctedMeters(10_500.0), 0.0001)
+        assertEquals(310_200.0, corrections.correctedMeters(310_000.0), 0.0001)
     }
 
     @Test
-    fun editsApplyWhenNewCorrectionsAreLoaded() {
-        val storedMarks = mutableListOf(MileageMark(10_000, 10_050))
-        val currentRun = RouteMileageCorrections(storedMarks)
-        storedMarks[0] = MileageMark(10_000, 10_200)
-        val nextRun = RouteMileageCorrections(storedMarks)
-        assertEquals(10_050.0, currentRun.correctedMeters(10_000.0), 0.0001)
-        assertEquals(10_200.0, nextRun.correctedMeters(10_000.0), 0.0001)
+    fun savedEditsBlendIntoTheSameTripInEitherDirection() {
+        val saved = RouteMileageCorrections(listOf(MileageMark(10_000, 10_150)))
+        for (direction in listOf(1, -1)) {
+            val live = LiveMileageCorrections()
+            assertEquals(10_000.0, live.read(10_000.0, null), 0.0001)
+            live.update(saved, 10_000.0, null)
+            assertEquals(10_000.0, live.read(10_000.0, null), 0.0001)
+            val middle = 10_000.0 + direction * 250
+            assertEquals(middle + 75, live.read(middle, null), 0.0001)
+            val end = 10_000.0 + direction * 500
+            assertEquals(end + 150, live.read(end, null), 0.0001)
+            assertEquals(end + 150, LiveMileageCorrections(saved).read(end, null), 0.0001)
+        }
+    }
+
+    @Test
+    fun newMarksFitBetweenOlderMarksAndStopAtSectionBoundaries() {
+        val marks = listOf(
+            MileageMark(5_000, 5_150, section = 0),
+            MileageMark(10_000, 10_150, section = 0),
+            MileageMark(9_000, 9_130, section = 0),
+            MileageMark(4_000, 4_090, section = 0),
+        )
+        val corrections = RouteMileageCorrections(marks, listOf(0..12_000, 0..12_000))
+        assertEquals(4_620.0, corrections.correctedMeters(4_500.0, 0), 0.0001)
+        assertEquals(9_640.0, corrections.correctedMeters(9_500.0, 0), 0.0001)
+        assertEquals(9_500.0, corrections.correctedMeters(9_500.0, 1), 0.0001)
     }
 
     @Test

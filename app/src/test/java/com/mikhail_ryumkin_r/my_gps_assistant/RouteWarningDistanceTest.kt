@@ -202,7 +202,7 @@ class RouteWarningDistanceTest {
         assertEquals(2, route.sectionAt(branch))
         val old = MileageMark(8001, 8121)
         val legacy = RouteMileageCorrections(listOf(old, MileageMark(20_000, 20_050)), ranges)
-        assertEquals(8001.0, legacy.correctedMeters(8001.0, 1), 0.001)
+        assertEquals(8051.0, legacy.correctedMeters(8001.0, 1), 0.001)
         assertEquals(8001.0, legacy.correctedMeters(8001.0, 2), 0.001)
         assertEquals(20_050.0, legacy.correctedMeters(20_000.0, 1), 0.001)
         val marks = listOf(old.copy(section = 1), MileageMark(8001, 7951, section = 2))

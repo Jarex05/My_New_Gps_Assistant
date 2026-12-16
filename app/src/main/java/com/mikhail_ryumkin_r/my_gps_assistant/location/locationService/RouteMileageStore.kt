@@ -1,6 +1,7 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.location.locationService
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONException
@@ -8,6 +9,12 @@ import org.json.JSONObject
 
 internal class RouteMileageStore(context: Context) {
     private val preferences = context.getSharedPreferences("route_mileage", Context.MODE_PRIVATE)
+
+    fun addListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) =
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+
+    fun removeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) =
+        preferences.unregisterOnSharedPreferenceChangeListener(listener)
 
     fun load(routeId: Int): List<MileageMark> {
         val stored = preferences.getString(routeId.toString(), null) ?: return emptyList()
@@ -18,7 +25,8 @@ internal class RouteMileageStore(context: Context) {
                 val reference = if (entry.isNull(1)) null else entry.getInt(1)
                 val section = if (entry.isNull(3)) null else entry.getInt(3)
                 MileageMark(entry.getInt(0), reference, entry.optBoolean(2, reference != null), section)
-            }.takeIf { RouteMileageCorrections.isValid(it) }.orEmpty().sortedBy { it.routeMeters }
+            }.takeIf { RouteMileageCorrections.isValid(it) }.orEmpty()
+                .sortedWith(compareBy(MileageMark::routeMeters, MileageMark::section))
         } catch (_: JSONException) {
             emptyList()
         }

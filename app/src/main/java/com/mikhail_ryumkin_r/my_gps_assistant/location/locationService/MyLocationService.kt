@@ -222,7 +222,13 @@ class MyLocationService : LifecycleService() {
     private var measuredDirection: Boolean? = null
     private val measuredWarnings = MeasuredRouteWarnings()
     private var unresolvedRouteWarnings = 0
-    private var mileageCorrections = RouteMileageCorrections()
+    private val mileageStore by lazy { RouteMileageStore(this) }
+    private var mileageCorrections = LiveMileageCorrections()
+    private var mileageRanges: List<IntRange>? = null
+    private var mileageMarksChanged = false
+    private val mileageListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == requestedRouteId?.toString()) mileageMarksChanged = true
+    }
     private var mileageUsesSections = false
     private var mileageDisplay: MileageDisplay? = null
     private var routeLoadJob: Job? = null
@@ -352,9 +358,10 @@ class MyLocationService : LifecycleService() {
         measuredWarnings.reset()
         unresolvedRouteWarnings = 0
         activeLimitations = emptyList()
-        mileageCorrections = RouteMileageCorrections()
+        mileageCorrections = LiveMileageCorrections()
+        mileageRanges = null
+        mileageMarksChanged = false
         mileageUsesSections = false
-        val savedMileageMarks = routeId?.let { RouteMileageStore(this).load(it) }.orEmpty()
         mileageDisplay = null
         routeRevision++
         announcedAdvance.clear()
@@ -402,8 +409,9 @@ class MyLocationService : LifecycleService() {
             longTrack = loaded.indexed
             warningDistances = loaded.warningDistances
             mileageUsesSections = loaded.mileageUsesSections
-            val mileageRanges = loaded.warningDistances?.mileageRanges().takeIf { mileageUsesSections }
-            mileageCorrections = RouteMileageCorrections(savedMileageMarks, mileageRanges)
+            mileageRanges = loaded.warningDistances?.mileageRanges().takeIf { mileageUsesSections }
+            mileageCorrections = LiveMileageCorrections(RouteMileageCorrections(mileageStore.load(routeId), mileageRanges))
+            mileageMarksChanged = false
             longRouteReference = loaded.reference
             distanceKmList = loaded.points
             geoPointsTrack = loaded.preview
@@ -576,6 +584,7 @@ class MyLocationService : LifecycleService() {
 
         initSoundPoolTreck()
         navigationPreferences.registerOnSharedPreferenceChangeListener(advanceModeListener)
+        mileageStore.addListener(mileageListener)
         if (detailedAdvanceEnabled) advanceVoice = OfflineLimitationVoice(applicationContext)
         startSoundPlaybackWorker()
 
@@ -2815,11 +2824,13 @@ class MyLocationService : LifecycleService() {
                     matchedDistance != null && matchedDistance in 0f..MAX_ROUTE_METERS.toFloat()
                 ) {
                     val section = warningDistances?.sectionAt(matchedTrackPoint).takeIf { mileageUsesSections }
-                    if (mileageCorrections.isEnabled) {
-                        mileageDisplay = MileageDisplay(
-                            mileageRouteId, mileageCorrections.correctedMeters(matchedDistance.toDouble(), section)
-                        )
+                    val meters = matchedDistance.toDouble()
+                    if (mileageMarksChanged) {
+                        mileageMarksChanged = false
+                        mileageCorrections.update(RouteMileageCorrections(mileageStore.load(mileageRouteId), mileageRanges), meters, section)
                     }
+                    val corrected = mileageCorrections.read(meters, section)
+                    mileageDisplay = if (mileageCorrections.isEnabled) MileageDisplay(mileageRouteId, corrected) else null
                     MileageReading(mileageRouteId, currentLocation.elapsedRealtimeNanos, matchedDistance, section)
                 } else null
                 val locModel = LocationModel(
@@ -43898,6 +43909,7 @@ class MyLocationService : LifecycleService() {
         standardAdvanceQueue.clear()
         standardAdvancePlayback?.complete(Unit)
         navigationPreferences.unregisterOnSharedPreferenceChangeListener(advanceModeListener)
+        mileageStore.removeListener(mileageListener)
         clipQueues.values.forEach { it.clear() }
         if (::soundPoolTreck.isInitialized) soundPoolTreck.release()
 
