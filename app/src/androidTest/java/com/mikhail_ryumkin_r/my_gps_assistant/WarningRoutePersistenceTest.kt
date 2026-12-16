@@ -10,9 +10,13 @@ import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbNameClass
 import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
+import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograph
+import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Direction
+import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Point
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
@@ -75,6 +79,27 @@ class WarningRoutePersistenceTest {
                 assertEquals(WarningRouteBinding(7, 1), brakes.readDbDataBrakeNechet().single().warningRoute)
             } finally {
                 brakes.closeDb()
+            }
+            val point = Du61Point(6942, 2)
+            assertEquals(1, limits.insertDu61(Du61Direction.ODD, emptyList(), listOf(point)))
+            assertEquals(0, limits.insertDu61(Du61Direction.ODD, emptyList(), listOf(point)))
+            assertEquals(1, limits.insertDu61(Du61Direction.EVEN, emptyList(), listOf(point)))
+            val pantographs = MyDbManagerPantograph(context)
+            pantographs.openDb()
+            try {
+                assertTrue(pantographs.readDbDataPantographNechet().single().importedFromDu61)
+                assertTrue(pantographs.readDbDataPantographChet().single().importedFromDu61)
+                pantographs.insertToDbPantographNechet(6943, 5)
+            } finally {
+                pantographs.closeDb()
+            }
+            assertEquals(1, limits.deleteDu61(Du61Direction.ODD))
+            pantographs.openDb()
+            try {
+                assertEquals(6943, pantographs.readDbDataPantographNechet().single().startNechet)
+                assertEquals(6942, pantographs.readDbDataPantographChet().single().startChet)
+            } finally {
+                pantographs.closeDb()
             }
         } finally {
             target.deleteDatabase(fileName)

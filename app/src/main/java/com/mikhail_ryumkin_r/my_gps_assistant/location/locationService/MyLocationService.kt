@@ -1350,7 +1350,7 @@ class MyLocationService : LifecycleService() {
                                 piketNachKmPantographNechet = piketStartPantographNechet
                             }
 
-                            myPantograph.add(faktNachKmPantographNechet + 3000)
+                            if (!item.importedFromDu61) myPantograph.add(faktNachKmPantographNechet + 3000)
                             pantograph800.add(faktNachKmPantographNechet + 800)
 
                             // Конец расчёта начала Опускания токоприемников по киллометро
@@ -2221,7 +2221,7 @@ class MyLocationService : LifecycleService() {
                                 piketNachKmPantographChet = piketStartPantographChet
                             }
 
-                            myPantograph.add(faktNachKmPantographChet - 3000)
+                            if (!item.importedFromDu61) myPantograph.add(faktNachKmPantographChet - 3000)
                             pantograph800.add(faktNachKmPantographChet - 800)
 
                             // Конец расчёта начала Опускания токоприемников по киллометро
@@ -2890,7 +2890,7 @@ class MyLocationService : LifecycleService() {
             ))
             for (item in dataListPantographsNechet) events.addPantograph(RouteWarningPoint(
                 item.idNechet, WarningAddress(item.startNechet, item.picketStartNechet), item.warningRoute, "",
-            ))
+            ), preparation = !item.importedFromDu61)
             for (item in dataListCustomFieldNechet) events.addCustomField(RouteWarningPoint(
                 item.idNechetCustom, WarningAddress(item.startNechetCustom, item.picketStartNechetCustom),
                 item.warningRoute, item.fieldNechetCustom,
@@ -2908,7 +2908,7 @@ class MyLocationService : LifecycleService() {
             ))
             for (item in dataListPantographsChet) events.addPantograph(RouteWarningPoint(
                 item.idChet, WarningAddress(item.startChet, item.picketStartChet), item.warningRoute, "",
-            ))
+            ), preparation = !item.importedFromDu61)
             for (item in dataListCustomFieldChet) events.addCustomField(RouteWarningPoint(
                 item.idChetCustom, WarningAddress(item.startChetCustom, item.picketStartChetCustom),
                 item.warningRoute, item.fieldChetCustom,

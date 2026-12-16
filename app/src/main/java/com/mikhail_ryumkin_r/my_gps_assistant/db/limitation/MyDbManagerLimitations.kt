@@ -172,7 +172,11 @@ class MyDbManagerLimitations(context: Context) {
 
 
     // # Кодекс: добавляем выбранные ограничения одной транзакцией и пропускаем точные повторы.
-    internal suspend fun insertDu61(direction: Du61Direction, limits: List<Du61Limit>): Int =
+    internal suspend fun insertDu61(
+        direction: Du61Direction,
+        limits: List<Du61Limit>,
+        pantographs: List<Du61Point> = emptyList(),
+    ): Int =
         withContext(Dispatchers.IO) {
             val table = if (direction == Du61Direction.EVEN) du61EvenTable else du61OddTable
             writeDu61 {
@@ -204,7 +208,7 @@ class MyDbManagerLimitations(context: Context) {
                     insertOrThrow(table.name, null, values)
                     inserted++
                 }
-                inserted
+                inserted + insertDu61Pantographs(direction, pantographs)
             }
         }
 
@@ -214,8 +218,47 @@ class MyDbManagerLimitations(context: Context) {
         writeDu61 {
             val selection = "${MyDbNameClass.COLUMN_LIMITATION_SOURCE} = ?"
             val args = arrayOf(MyDbNameClass.DU61_SOURCE)
-            delete(table.name, selection, args)
+            delete(table.name, selection, args) + delete(
+                pantographTable(direction).name, "${MyDbNameClass.COLUMN_PANTOGRAPH_SOURCE} = ?", args,
+            )
         }
+    }
+
+    private data class PantographTable(val name: String, val kilometer: String, val picket: String)
+
+    private fun pantographTable(direction: Du61Direction) = if (direction == Du61Direction.EVEN) {
+        PantographTable(
+            MyDbNameClass.TABLE_NAME_PANTOGRAPH_CHET,
+            MyDbNameClass.COLUMN_START_PANTOGRAPH_CHET, MyDbNameClass.COLUMN_PICKET_START_PANTOGRAPH_CHET,
+        )
+    } else {
+        PantographTable(
+            MyDbNameClass.TABLE_NAME_PANTOGRAPH_NECHET,
+            MyDbNameClass.COLUMN_START_PANTOGRAPH_NECHET, MyDbNameClass.COLUMN_PICKET_START_PANTOGRAPH_NECHET,
+        )
+    }
+
+    private fun SQLiteDatabase.insertDu61Pantographs(direction: Du61Direction, points: List<Du61Point>): Int {
+        if (points.isEmpty()) return 0
+        val table = pantographTable(direction)
+        val existing = query(
+            table.name, arrayOf(table.kilometer, table.picket), "$WARNING_ROUTE_ID IS NULL", null, null, null, null,
+        ).use { cursor ->
+            mutableSetOf<Du61Point>().apply {
+                while (cursor.moveToNext()) add(Du61Point(cursor.getInt(0), cursor.getInt(1)))
+            }
+        }
+        var inserted = 0
+        for (point in points) {
+            if (!existing.add(point)) continue
+            insertOrThrow(table.name, null, ContentValues().apply {
+                put(table.kilometer, point.km)
+                put(table.picket, point.picket)
+                put(MyDbNameClass.COLUMN_PANTOGRAPH_SOURCE, MyDbNameClass.DU61_SOURCE)
+            })
+            inserted++
+        }
+        return inserted
     }
 
     private fun <T> writeDu61(block: SQLiteDatabase.() -> T): T {

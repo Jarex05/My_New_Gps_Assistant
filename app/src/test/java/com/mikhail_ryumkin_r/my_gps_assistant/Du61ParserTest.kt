@@ -96,23 +96,48 @@ class Du61ParserTest {
 
     @Test
     fun readsMultilineCellsIgnoringTimeAndChecksFooterCount() {
-        fun line(y: Float, first: String?, time: String, speed: String, signalSpeed: String = ""): List<Du61Glyph> {
+        fun line(
+            y: Float, first: String?, time: String, speed: String, signalSpeed: String = "", conditions: String = "",
+        ): List<Du61Glyph> {
             fun cell(x: Float, value: String) = value.mapIndexed { i, ch -> Du61Glyph(x + i * 6f, y, ch.toString()) }
             return cell(38f, first?.let { ":$it" } ?: " СЪЕЗД") +
-                cell(209.6f, ":$time") + cell(295.4f, ":$speed") + cell(348.2f, ":$signalSpeed") + cell(401f, ":")
+                cell(209.6f, ":$time") + cell(295.4f, ":$speed") + cell(348.2f, ":$signalSpeed") +
+                cell(401f, ":$conditions")
         }
         fun footer(total: Int) = "ВСЕГО ПРЕДУПРЕЖДЕНИЙ: $total(3)".mapIndexed { i, ch ->
             Du61Glyph(36f + i * 6f, 740f, ch.toString())
         }
 
         val body = line(160f, "6908ПК1 ПТ.2", "23-6", "25ПАСС") +
-            line(171f, null, "", "25ГР") + line(186f, "6909ПК3 ПТ.2", "ДО ОТМ", "", "60")
+            line(171f, null, "", "25ГР") + line(186f, "6909ПК3 ПТ.2", "ДО ОТМ", "", "60", "ОПУСТИТЬ ТОКОПР.")
         val rows = Du61Parser.readRows(listOf(body + footer(2)))
         assertEquals("25ПАСС 25ГР", rows[0].speed)
         assertEquals("", rows[1].speed)
         assertEquals("60", rows[1].signalSpeed)
+        assertEquals("ОПУСТИТЬ ТОКОПР.", rows[1].conditions)
         assertEquals(listOf(60), Du61Parser.select(rows, Du61Direction.EVEN, 6908..6909, 1..60).matches.map { it.limit.speed })
         assertThrows(IllegalArgumentException::class.java) { Du61Parser.readRows(listOf(body + footer(3))) }
+    }
+
+    @Test
+    fun selectsOnlyLowerPantographInTheConditionsColumnWithoutMatchingSpeed() {
+        val odd = Du61Row(7, "6942ПК2 ПТ.1 1 ПУТЬ ОП №343 ОПУСТ.ТОКО ПР.", "", conditions = "ОПУСТИТЬ ТОКОПР.")
+        val even = Du61Row(7, "6942ПК3 ПТ.2", "", conditions = "опустить токоприёмник")
+        val rows = listOf(
+            odd.copy(place = "6942ПК6 ПТ.1", conditions = "ПРИГОТ.ОПУСТ.ТОКОПР."),
+            odd,
+            odd,
+            odd.copy(place = "6941ПК7 ПТ.1", conditions = "ПОДНЯТЬ ТОКОПР."),
+            odd.copy(place = "6942ПК9 ПТ.1 ОПУСТИТЬ ТОКОПР.", conditions = ""),
+            even,
+        )
+        val selectedOdd = Du61Parser.select(rows, Du61Direction.ODD, 6941..6942, 25..25)
+        assertTrue(selectedOdd.matches.isEmpty())
+        assertEquals(listOf(Du61Point(6942, 2)), selectedOdd.pantographs.map { it.point })
+        assertEquals(7, selectedOdd.pantographs.single().source.page)
+        val selectedEven = Du61Parser.select(rows, Du61Direction.EVEN, 6942..6942, 40..40)
+        assertEquals(listOf(Du61Point(6942, 3)), selectedEven.pantographs.map { it.point })
+        assertTrue(Du61Parser.select(rows, Du61Direction.ODD, 6941..6941, 25..25).pantographs.isEmpty())
     }
 
     // # Кодекс: проверяем числовую скорость из графы сигнала для обоих направлений и текстовую отметку УСТ.

@@ -10,6 +10,7 @@ class ListItemPantographNechet(): Parcelable {
 
     var idNechet: Int = 0
     var warningRoute: WarningRouteBinding? = null
+    internal var importedFromDu61 = false
     var startNechet: Int = 0
     var picketStartNechet: Int = 0
 

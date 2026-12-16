@@ -10,6 +10,7 @@ class ListItemPantographChet(): Parcelable {
 
     var idChet: Int = 0
     var warningRoute: WarningRouteBinding? = null
+    internal var importedFromDu61 = false
     var startChet: Int = 0
     var picketStartChet: Int = 0
 

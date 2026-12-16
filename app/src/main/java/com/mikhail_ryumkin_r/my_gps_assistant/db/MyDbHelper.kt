@@ -20,6 +20,7 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
         db?.execSQL(MyDbNameClass.CREATE_TABLE_CUSTOM_FIELD_NECHET)
         db?.let(::addWarningRoutes)
         db?.let(::addWarningRangeEnds)
+        db?.let(::addPantographSource)
     }
 
     // # Кодекс: обновляем схему без удаления сохранённых маршрутных отметок.
@@ -46,6 +47,7 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
         }
         if (oldVersion < 7 && newVersion >= 7) addWarningRoutes(db)
         if (oldVersion < 8 && newVersion >= 8) addWarningRangeEnds(db)
+        if (oldVersion < 9 && newVersion >= 9) addPantographSource(db)
     }
 
     private fun addWarningRoutes(db: SQLiteDatabase) {
@@ -59,6 +61,11 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
             addColumnIfMissing(db, table, WARNING_ROUTE_ID)
             addColumnIfMissing(db, table, WARNING_SECTION)
         }
+    }
+
+    private fun addPantographSource(db: SQLiteDatabase) {
+        addColumnIfMissing(db, MyDbNameClass.TABLE_NAME_PANTOGRAPH_CHET, MyDbNameClass.COLUMN_PANTOGRAPH_SOURCE)
+        addColumnIfMissing(db, MyDbNameClass.TABLE_NAME_PANTOGRAPH_NECHET, MyDbNameClass.COLUMN_PANTOGRAPH_SOURCE)
     }
 
     private fun addWarningRangeEnds(db: SQLiteDatabase) {

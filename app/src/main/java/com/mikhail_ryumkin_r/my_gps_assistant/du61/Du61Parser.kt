@@ -28,11 +28,23 @@ internal data class Du61Limit(val start: Du61Point, val end: Du61Point, val spee
 internal data class Du61Glyph(val x: Float, val y: Float, val text: String)
 
 // # Кодекс: сохраняем текст двух граф скорости отдельно, чтобы различать их в предпросмотре.
-internal data class Du61Row(val page: Int, val place: String, val speed: String, val signalSpeed: String = "")
+internal data class Du61Row(
+    val page: Int,
+    val place: String,
+    val speed: String,
+    val signalSpeed: String = "",
+    val conditions: String = "",
+)
 
 internal data class Du61Match(val limit: Du61Limit, val source: Du61Row, val speedFromSignalColumn: Boolean)
 
-internal data class Du61Selection(val matches: List<Du61Match>, val unsupportedSpeeds: Int)
+internal data class Du61Pantograph(val point: Du61Point, val source: Du61Row)
+
+internal data class Du61Selection(
+    val matches: List<Du61Match>,
+    val unsupportedSpeeds: Int,
+    val pantographs: List<Du61Pantograph> = emptyList(),
+)
 
 // # Кодекс: разбираем текстовую таблицу ДУ-61 по координатам символов.
 internal object Du61Parser {
@@ -44,6 +56,7 @@ internal object Du61Parser {
         """(?<!\d)([1-9]\d{0,4})\s*ПК\s*(\d{1,2})(?!\d)(?:\s*-\s*(?:([1-9]\d{0,4})\s*ПК\s*)?(\d{1,2})(?!\d))?"""
     )
     private val freightSpeed = Regex("""(?<!\d)(\d{1,3})\s*ГР(?!\p{L})""")
+    private val lowerPantograph = Regex("""ОПУСТИТЬ\s+ТОКОПР(?:И[ЕЁ]МНИК)?\s*[.!]?""")
 
     fun readRows(pages: List<List<Du61Glyph>>): List<Du61Row> {
         val rows = mutableListOf<Du61Row>()
@@ -54,11 +67,15 @@ internal object Du61Parser {
             var places: MutableList<String>? = null
             val speeds = mutableListOf<String>()
             val signalSpeeds = mutableListOf<String>()
+            val conditions = mutableListOf<String>()
 
             fun finishRow() {
                 val place = places?.joinToString(" ").orEmpty()
                 if (place.isNotBlank()) {
-                    rows.add(Du61Row(pageIndex + 1, place, speeds.joinToString(" "), signalSpeeds.joinToString(" ")))
+                    rows.add(Du61Row(
+                        pageIndex + 1, place, speeds.joinToString(" "), signalSpeeds.joinToString(" "),
+                        conditions.joinToString(" "),
+                    ))
                 }
             }
 
@@ -72,14 +89,17 @@ internal object Du61Parser {
                     places = mutableListOf()
                     speeds.clear()
                     signalSpeeds.clear()
+                    conditions.clear()
                 }
                 // # Кодекс: читаем скорость из двух граф отдельно от времени и особых условий.
                 val place = readCell(line, separators, 0)
                 val speed = readCell(line, separators, 2)
                 val signalSpeed = readCell(line, separators, 3)
+                val condition = readCell(line, separators, 4)
                 if (place.isNotBlank()) places?.add(place)
                 if (speed.isNotBlank()) speeds.add(speed)
                 if (signalSpeed.isNotBlank()) signalSpeeds.add(signalSpeed)
+                if (condition.isNotBlank()) conditions.add(condition)
             }
             finishRow()
         }
@@ -91,7 +111,7 @@ internal object Du61Parser {
     private fun readCell(line: List<Du61Glyph>, separators: List<Du61Glyph?>, index: Int): String =
         line.filter { glyph ->
             glyph.x >= columns[index] - 0.8f &&
-                glyph.x < columns[index + 1] - 0.8f &&
+                glyph.x < (columns.getOrNull(index + 1)?.minus(0.8f) ?: Float.POSITIVE_INFINITY) &&
                 glyph !== separators[index]
         }.joinToString("") { it.text }.trim()
 
@@ -119,6 +139,7 @@ internal object Du61Parser {
         speeds: IntRange
     ): Du61Selection {
         val matches = mutableListOf<Du61Match>()
+        val pantographs = mutableListOf<Du61Pantograph>()
         var unsupportedSpeeds = 0
 
         for (row in rows) {
@@ -138,6 +159,9 @@ internal object Du61Parser {
             val regularSpeed = readSpeed(row.speed)
             val signalSpeed = readSpeed(row.signalSpeed)
             val (start, end) = if (direction == Du61Direction.EVEN) low to high else high to low
+            if (start.km in kilometers && lowerPantograph.matches(normalize(row.conditions).trim())) {
+                pantographs.add(Du61Pantograph(start, row))
+            }
             if (regularSpeed != null && regularSpeed != signalSpeed && regularSpeed in speeds) {
                 if (regularSpeed in MyDbNameClass.ANNOUNCED_LIMITATION_SPEEDS) {
                     matches.add(Du61Match(Du61Limit(start, end, regularSpeed), row, speedFromSignalColumn = false))
@@ -155,7 +179,10 @@ internal object Du61Parser {
         val orderedMatches = if (direction == Du61Direction.ODD)
             uniqueMatches.sortedWith(compareByDescending<Du61Match> { it.limit.start }.thenByDescending { it.limit.end })
         else uniqueMatches
-        return Du61Selection(orderedMatches, unsupportedSpeeds)
+        val uniquePantographs = pantographs.distinctBy { it.point }
+        val orderedPantographs = if (direction == Du61Direction.ODD)
+            uniquePantographs.sortedByDescending { it.point } else uniquePantographs.sortedBy { it.point }
+        return Du61Selection(orderedMatches, unsupportedSpeeds, orderedPantographs)
     }
 
     private fun readRange(place: String): Pair<Du61Point, Du61Point>? {

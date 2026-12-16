@@ -59,9 +59,9 @@ internal class RouteWarningEvents(
         points.add(MeasuredPointWarning(item.id, slot, target, 500, 0))
     }
 
-    fun addPantograph(item: RouteWarningPoint) {
+    fun addPantograph(item: RouteWarningPoint, preparation: Boolean = true) {
         val target = target(item) ?: return
-        points.add(MeasuredPointWarning(item.id, 13, target, 3000, 800))
+        if (preparation) points.add(MeasuredPointWarning(item.id, 13, target, 3000, 800))
         points.add(MeasuredPointWarning(item.id, 11, target, 800, 0))
     }
 

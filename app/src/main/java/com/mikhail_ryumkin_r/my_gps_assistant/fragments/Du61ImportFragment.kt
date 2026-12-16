@@ -246,10 +246,11 @@ class Du61ImportFragment : Fragment() {
         }
 
         val selection = Du61Parser.select(rows, direction, kilometers, speedFrom..speedTo)
-        val status = if (selection.matches.isEmpty()) getString(R.string.du61_no_matches, selection.unsupportedSpeeds)
-            else getString(R.string.du61_matches, selection.matches.size, selection.unsupportedSpeeds)
+        val total = selection.matches.size + selection.pantographs.size
+        val status = if (total == 0) getString(R.string.du61_no_matches, selection.unsupportedSpeeds)
+            else getString(R.string.du61_matches, total, selection.unsupportedSpeeds)
         showPresetStatus(card, status)
-        if (selection.matches.isEmpty()) return
+        if (total == 0) return
 
         val items = selection.matches.map { match ->
             val limit = match.limit
@@ -263,15 +264,21 @@ class Du61ImportFragment : Fragment() {
                     R.string.du61_speed_from_signal_column else R.string.du61_signal_speed_without_audio
                 item + "\n" + getString(label)
             } else item
-        }.toTypedArray()
+        } + selection.pantographs.map { match ->
+            getString(R.string.du61_preview_pantograph, match.point.km, match.point.picket, match.source.page)
+        }
         dialog = AlertDialog.Builder(requireContext())
             .setTitle(R.string.du61_preview)
-            .setItems(items, null)
+            .setItems(items.toTypedArray(), null)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.du61_add) { _, _ ->
                 perform(
                     R.string.du61_write_failed,
-                    action = { dbManager.insertDu61(direction, selection.matches.map { it.limit }) },
+                    action = {
+                        dbManager.insertDu61(
+                            direction, selection.matches.map { it.limit }, selection.pantographs.map { it.point },
+                        )
+                    },
                     onError = { showPresetStatus(card, it) }
                 ) { inserted ->
                     // # Кодекс: сохраняем поля пресета для следующего применения.

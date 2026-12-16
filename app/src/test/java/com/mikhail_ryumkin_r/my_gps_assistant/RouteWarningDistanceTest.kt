@@ -276,6 +276,23 @@ class RouteWarningDistanceTest {
         }
     }
 
+    @Test
+    fun importedPantographSchedulesOnlyTheLoweringClip() {
+        val route = readCatalog("moscow-st-petersburg")
+        val address = WarningAddress(211, 1)
+        val events = RouteWarningEvents(route, 1, reverse = false)
+        val target = route.resolve(address, null, false)!!
+        events.addPantograph(RouteWarningPoint(1, address, null, ""), preparation = false)
+        val scheduler = MeasuredRouteWarnings()
+        fun at(remaining: Double) = scheduler.update(target - remaining, 20.0, 50.0, events.points, emptyList())
+            .clips.map { it.slot }
+        assertTrue(at(2900.0).isEmpty())
+        assertTrue(at(801.0).isEmpty())
+        assertEquals(listOf(11), at(800.0))
+        assertTrue(at(799.0).isEmpty())
+        assertTrue(at(-10.0).isEmpty())
+    }
+
     private fun readCatalog(name: String): RouteWarningDistance {
         val relative = "src/main/assets/route_catalog/$name.routepack"
         val file = File(relative).takeIf { it.isFile } ?: File("app/$relative")

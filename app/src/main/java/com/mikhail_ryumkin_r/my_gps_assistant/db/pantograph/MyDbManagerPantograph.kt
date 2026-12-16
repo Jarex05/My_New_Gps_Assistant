@@ -45,6 +45,8 @@ class MyDbManagerPantograph(context: Context) {
             val dataIdPantographChet = cursor.getInt(cursor.getColumnIndex(BaseColumns._ID))
             val itemPantographChet = ListItemPantographChet()
             itemPantographChet.warningRoute = cursor.readWarningRoute()
+            itemPantographChet.importedFromDu61 =
+                cursor.getString(cursor.getColumnIndexOrThrow(MyDbNameClass.COLUMN_PANTOGRAPH_SOURCE)) == MyDbNameClass.DU61_SOURCE
             itemPantographChet.startChet = dataStartPantographChet
             itemPantographChet.picketStartChet = dataPicketStartPantographChet
             itemPantographChet.idChet = dataIdPantographChet
@@ -95,6 +97,8 @@ class MyDbManagerPantograph(context: Context) {
             val dataIdPantographNechet = cursor.getInt(cursor.getColumnIndex(BaseColumns._ID))
             val itemPantographNechet = ListItemPantographNechet()
             itemPantographNechet.warningRoute = cursor.readWarningRoute()
+            itemPantographNechet.importedFromDu61 =
+                cursor.getString(cursor.getColumnIndexOrThrow(MyDbNameClass.COLUMN_PANTOGRAPH_SOURCE)) == MyDbNameClass.DU61_SOURCE
             itemPantographNechet.startNechet = dataStartPantographNechet
             itemPantographNechet.picketStartNechet = dataPicketStartPantographNechet
             itemPantographNechet.idNechet = dataIdPantographNechet
