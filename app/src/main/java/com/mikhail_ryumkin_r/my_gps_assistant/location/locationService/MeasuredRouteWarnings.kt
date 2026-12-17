@@ -23,6 +23,7 @@ internal data class MeasuredClip(
     val expiresAt: Double,
     val point: MeasuredPointWarning? = null,
     val clearedLimit: MeasuredSpeedWarning? = null,
+    val speedWarning: MeasuredSpeedWarning? = null,
 ) {
     fun isCurrent(position: Double?): Boolean = position != null && position < expiresAt
 }
@@ -44,6 +45,7 @@ internal class MeasuredRouteWarnings {
     private val speedApproach = mutableSetOf<MeasuredSpeedWarning>()
     private val cleared = mutableSetOf<MeasuredSpeedWarning>()
     private var previousPosition: Double? = null
+    private var mileageChanged = false
 
     fun update(
         position: Double,
@@ -52,6 +54,14 @@ internal class MeasuredRouteWarnings {
         points: List<MeasuredPointWarning>,
         limits: List<MeasuredSpeedWarning>,
     ): MeasuredWarningFrame {
+        if (mileageChanged) {
+            val spokenPoints = startedPoints.mapTo(hashSetOf()) { it.id to it.slot }
+            startedPoints.clear()
+            points.filterTo(startedPoints) { (it.id to it.slot) in spokenPoints }
+            retainReprojected(speeding, limits)
+            retainReprojected(speedApproach, limits)
+            mileageChanged = false
+        }
         val savedPoints = points.toSet()
         queuedPoints.retainAll(savedPoints)
         startedPoints.retainAll(savedPoints)
@@ -80,12 +90,12 @@ internal class MeasuredRouteWarnings {
             if (ahead <= 2000 && position < clearAt) active.add(warning)
             if (ahead > 0 && ahead <= 2000 && advanced.add(warning)) advances.add(warning)
             if (ahead > 0 && ahead <= 500 && speedKmh >= posted && speedApproach.add(warning)) {
-                clips.add(MeasuredClip(23, warning.start))
+                clips.add(MeasuredClip(23, warning.start, speedWarning = warning))
             }
             if (ahead <= 0 && position <= maxOf(warning.end, clearAt - 200)) {
                 if (speedKmh <= posted - 3) speeding.remove(warning)
                 if (speedKmh >= posted - 1 && speeding.add(warning)) {
-                    speedSlots[posted]?.let { clips.add(MeasuredClip(it, clearAt)) }
+                    speedSlots[posted]?.let { clips.add(MeasuredClip(it, clearAt, speedWarning = warning)) }
                 }
             }
             if (position >= clearAt && position <= clearAt + 85 &&
@@ -107,6 +117,24 @@ internal class MeasuredRouteWarnings {
         speedApproach.clear()
         cleared.clear()
         previousPosition = null
+        mileageChanged = false
+    }
+
+    fun reprojectMileage() {
+        advanced.clear()
+        queuedPoints.clear()
+        cleared.clear()
+        previousPosition = null
+        mileageChanged = true
+    }
+
+    private fun retainReprojected(
+        previous: MutableSet<MeasuredSpeedWarning>,
+        limits: List<MeasuredSpeedWarning>,
+    ) {
+        val saved = previous.associateBy { it.id }
+        previous.clear()
+        limits.filterTo(previous) { next -> saved[next.id]?.limit?.sameSavedWarning(next.limit) == true }
     }
 
     fun resetAdvance() = advanced.clear()
@@ -117,6 +145,11 @@ internal class MeasuredRouteWarnings {
         clip.isCurrent(position) && (clip.point == null || clip.point in queuedPoints)
 
     fun onClipAttempt(clip: MeasuredClip, started: Boolean) {
+        if (!started) {
+            clip.speedWarning?.let { warning ->
+                if (clip.slot == 23) speedApproach.remove(warning) else speeding.remove(warning)
+            }
+        }
         val point = clip.point ?: return
         if (queuedPoints.remove(point) && started) startedPoints.add(point)
     }

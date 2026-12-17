@@ -436,7 +436,7 @@ class HomeFragment : Fragment() {
                                 val section = mark.section
                                 section != null && ranges?.getOrNull(section)?.contains(mark.routeMeters) != true
                             }
-                            if (invalidSection || !store.save(routeId, existing + additions)) {
+                            if (invalidSection || !store.save(routeId, additions + existing)) {
                                 showToast(getString(R.string.mileage_import_conflict))
                             } else {
                                 showToast(getString(R.string.mileage_import_success, additions.size, backup.marks.size - additions.size))

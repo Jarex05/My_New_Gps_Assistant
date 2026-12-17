@@ -56,7 +56,7 @@ class RouteMileageBackupTest {
     }
 
     @Test
-    fun mergeKeepsExistingMarksAndRejectsConflictingOrder() {
+    fun mergeKeepsExistingMarksWithPriorityOverConflictingImports() {
         val backup = RouteMileageBackup(
             MileageBackupRoute.forTrack(folder.root, vladivostok) {},
             listOf(MileageMark(10000, 10020), MileageMark(10010, 10030)),
@@ -64,7 +64,12 @@ class RouteMileageBackupTest {
         val existing = listOf(MileageMark(10000, 10040))
         val additions = backup.additionalMarks(existing)
         assertEquals(listOf(MileageMark(10010, 10030)), additions)
-        assertFalse(RouteMileageCorrections.isValid(existing + additions))
+        val merged = additions + existing
+        assertTrue(RouteMileageCorrections.isValid(merged))
+        assertEquals(merged, RouteMileageBackup.readFrom(encode(backup.copy(marks = merged)).inputStream()).marks)
+        val corrections = RouteMileageCorrections(merged)
+        assertTrue(corrections.uses(existing.single()))
+        assertFalse(corrections.uses(additions.single()))
     }
 
     @Test

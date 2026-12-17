@@ -20,6 +20,17 @@ import org.junit.Test
 // # Кодекс: проверяем склонение и длину участка с учётом обоих граничных пикетов в обоих направлениях.
 class AdvanceLimitationTest {
     @Test
+    fun recalibratingAnAnnouncedLimitDoesNotRearmIt() {
+        val spoken = AdvanceLimitation(25, 6908, 10, 6908, 10, false, measuredStart = 2000.0, measuredLength = 100)
+        val firstCorrection = spoken.copy(measuredStart = 1651.0, measuredLength = 200)
+        val secondCorrection = spoken.copy(measuredStart = 2200.0)
+        assertTrue(firstCorrection.keepsAnnouncement(spoken, 1651f))
+        assertTrue(secondCorrection.keepsAnnouncement(spoken, 2200f))
+        assertFalse(firstCorrection.copy(speed = 40).keepsAnnouncement(spoken, 1651f))
+        assertFalse(spoken.keepsAnnouncement(spoken, 2200f))
+    }
+
+    @Test
     fun temporaryLimitsCompletionPlaysOneCompleteBogdanRecording() {
         ZipFile(File("src/main/assets/bogdan_navigation_pcm.zip")).use { archive ->
             val name = TEMPORARY_LIMITS_COMPLETION_PHRASE.lowercase().removeSuffix(".")

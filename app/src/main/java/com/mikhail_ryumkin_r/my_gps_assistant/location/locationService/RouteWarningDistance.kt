@@ -67,23 +67,44 @@ internal class RouteWarningDistance private constructor(
         sectionIndex: Int?,
         reverse: Boolean,
         end: Boolean = false,
+        corrections: RouteMileageCorrections? = null,
+        correctionsBySection: Boolean = false,
     ): Double? {
-        val section = sections.getOrNull(sectionIndex ?: sectionsFor(address).singleOrNull() ?: return null)
-            ?: return null
         if (!address.isValid) return null
-        val meters = availableMeters(address, section) ?: return null
+        val index = sectionIndex ?: run {
+            val candidates = sectionsFor(address)
+            candidates.singleOrNull() ?: if (candidates.isEmpty() && corrections?.isEnabled == true) {
+                sections.indices.singleOrNull { candidate ->
+                    correctedAddressRange(address, sections[candidate], corrections, candidate.takeIf { correctionsBySection }) != null
+                }
+            } else null
+        } ?: return null
+        val section = sections.getOrNull(index) ?: return null
+        val correctionSection = index.takeIf { correctionsBySection }
+        val meters = if (corrections?.isEnabled == true) {
+            correctedAddressRange(address, section, corrections, correctionSection) ?: return null
+        } else {
+            val original = availableMeters(address, section) ?: return null
+            original.first.toDouble()..original.last.toDouble()
+        }
         val increasing = mileage[section.first] <= mileage[section.last]
         val upper = (reverse == increasing) != end
-        val target = if (upper) meters.last else meters.first
+        val addressEdge = if (upper) meters.endInclusive else meters.start
+        val target = corrections?.originalMeters(addressEdge, correctionSection)?.coerceIn(
+            minOf(mileage[section.first], mileage[section.last]).toDouble(),
+            maxOf(mileage[section.first], mileage[section.last]).toDouble(),
+        ) ?: addressEdge
         var low = section.first
         var high = section.last
         while (low <= high) {
             val middle = (low + high) ushr 1
-            val meter = mileage[middle]
+            val meter = mileage[middle].toDouble()
             if (meter == target) return alongRoute[middle]
             if ((meter < target) == increasing) low = middle + 1 else high = middle - 1
         }
-        return null
+        if (corrections?.isEnabled != true || high !in section || low !in section) return null
+        val fraction = (target - mileage[high]) / (mileage[low] - mileage[high])
+        return alongRoute[high] + fraction * (alongRoute[low] - alongRoute[high])
     }
 
     fun resolveRange(
@@ -92,10 +113,13 @@ internal class RouteWarningDistance private constructor(
         sectionIndex: Int?,
         reverse: Boolean,
         finishSection: Int? = null,
+        corrections: RouteMileageCorrections? = null,
+        correctionsBySection: Boolean = false,
     ): Pair<Double, Double>? {
-        val from = resolve(start, sectionIndex, reverse) ?: return null
+        val from = resolve(start, sectionIndex, reverse, corrections = corrections, correctionsBySection = correctionsBySection)
+            ?: return null
         val endSection = finishSection ?: sectionIndex?.takeIf { it in sectionsFor(finish) }
-        val to = resolve(finish, endSection, reverse, end = true) ?: return null
+        val to = resolve(finish, endSection, reverse, end = true, corrections, correctionsBySection) ?: return null
         return (from to to).takeIf { if (reverse) from >= to else from <= to }
     }
 
@@ -117,6 +141,19 @@ internal class RouteWarningDistance private constructor(
         val last = mileage[section.last]
         val lower = maxOf(address.firstMeter, minOf(first, last))
         val upper = minOf(address.firstMeter + 98, maxOf(first, last))
+        return (lower..upper).takeUnless { it.isEmpty() }
+    }
+
+    private fun correctedAddressRange(
+        address: WarningAddress,
+        section: IntRange,
+        corrections: RouteMileageCorrections,
+        correctionSection: Int?,
+    ): ClosedFloatingPointRange<Double>? {
+        val first = corrections.correctedMeters(mileage[section.first].toDouble(), correctionSection)
+        val last = corrections.correctedMeters(mileage[section.last].toDouble(), correctionSection)
+        val lower = maxOf(address.firstMeter.toDouble(), minOf(first, last))
+        val upper = minOf(address.firstMeter + 98.0, maxOf(first, last))
         return (lower..upper).takeUnless { it.isEmpty() }
     }
 

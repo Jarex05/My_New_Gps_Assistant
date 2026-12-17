@@ -27,6 +27,13 @@ internal data class AdvanceLimitation(
     private val startIndex get() = (startKm - 1) * 10 + startPicket - 1
     private val endIndex get() = (endKm - 1) * 10 + endPicket - 1
 
+    fun sameSavedWarning(other: AdvanceLimitation): Boolean =
+        speed == other.speed && startKm == other.startKm && startPicket == other.startPicket &&
+            endKm == other.endKm && endPicket == other.endPicket && oddDirection == other.oddDirection
+
+    fun keepsAnnouncement(previous: AdvanceLimitation, metersAhead: Float): Boolean =
+        sameSavedWarning(previous) && (this != previous || metersAhead <= 2100f)
+
     fun isValid(): Boolean =
         speed in 1..999 && startKm in 1..10000 && endKm in 1..10000 &&
             startPicket in 1..10 && endPicket in 1..10 &&

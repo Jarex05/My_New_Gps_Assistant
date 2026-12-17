@@ -26,7 +26,6 @@ internal class RouteMileageStore(context: Context) {
                 val section = if (entry.isNull(3)) null else entry.getInt(3)
                 MileageMark(entry.getInt(0), reference, entry.optBoolean(2, reference != null), section)
             }.takeIf { RouteMileageCorrections.isValid(it) }.orEmpty()
-                .sortedWith(compareBy(MileageMark::routeMeters, MileageMark::section))
         } catch (_: JSONException) {
             emptyList()
         }

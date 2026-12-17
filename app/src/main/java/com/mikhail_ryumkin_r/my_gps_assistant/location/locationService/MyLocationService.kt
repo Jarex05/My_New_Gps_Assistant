@@ -55,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.util.GeoPoint
+import kotlin.math.roundToInt
 import kotlin.collections.mutableListOf
 import kotlinx.coroutines.channels.Channel
 import androidx.lifecycle.LifecycleService
@@ -220,6 +221,9 @@ class MyLocationService : LifecycleService() {
     // # Кодекс: Состояние маршрута обновляется в том же потоке, где принимаются точки GPS.
     private var requestedRouteId: Int? = null
     private var warningDistances: RouteWarningDistance? = null
+    private var nominalWarningMileage: IntRange? = null
+    private val useMeasuredWarningPositions: Boolean
+        get() = warningDistances != null || (nominalWarningMileage != null && mileageCorrections.saved.isEnabled)
     private var matchedTrackPoint = -1
     private var measuredPosition: Double? = null
     private var measuredDirection: Boolean? = null
@@ -366,6 +370,7 @@ class MyLocationService : LifecycleService() {
         if (routeId == requestedRouteId) return
         requestedRouteId = routeId
         warningDistances = null
+        nominalWarningMileage = null
         matchedTrackPoint = -1
         measuredPosition = null
         measuredDirection = null
@@ -405,12 +410,18 @@ class MyLocationService : LifecycleService() {
                         LoadedRoute(
                             indexed, track, emptyList(), arrayListOf(), distances,
                             mileageUsesSections = warningProfile?.mileageUsesSections == true,
+                            nominalWarningMileage = if (distances == null) indexed.mileageRange() else null,
                         )
                     }
                 } else {
                     withContext(Dispatchers.Default) {
                         val points = parseRoute(track.orEmpty())
-                        LoadedRoute(null, null, points, points.mapTo(ArrayList(points.size)) { GeoPoint(it.lat, it.lon) })
+                        LoadedRoute(
+                            null, null, points, points.mapTo(ArrayList(points.size)) { GeoPoint(it.lat, it.lon) },
+                            nominalWarningMileage = points.minOfOrNull { it.distKm.toInt() }?.let { first ->
+                                first..points.maxOf { it.distKm.toInt() }
+                            },
+                        )
                     }
                 }
             } catch (e: CancellationException) {
@@ -422,6 +433,7 @@ class MyLocationService : LifecycleService() {
             }
             longTrack = loaded.indexed
             warningDistances = loaded.warningDistances
+            nominalWarningMileage = loaded.nominalWarningMileage
             mileageUsesSections = loaded.mileageUsesSections
             mileageRanges = loaded.warningDistances?.mileageRanges().takeIf { mileageUsesSections }
             mileageCorrections = LiveMileageCorrections(RouteMileageCorrections(mileageStore.load(routeId), mileageRanges))
@@ -439,6 +451,7 @@ class MyLocationService : LifecycleService() {
         val preview: ArrayList<GeoPoint>,
         val warningDistances: RouteWarningDistance? = null,
         val mileageUsesSections: Boolean = false,
+        val nominalWarningMileage: IntRange? = null,
     )
 
     // # Кодекс: Проверяем координаты сохранённого маршрута перед расчётом позиции.
@@ -881,7 +894,10 @@ class MyLocationService : LifecycleService() {
             return
         }
         val ahead = limit.metersAhead(distance, measuredPosition)
-        if (ahead > 2100f || announcedAdvance[key] != limit) announcedAdvance.remove(key)
+        val previous = announcedAdvance[key]
+        if (previous != null && !limit.keepsAnnouncement(previous, ahead)) {
+            announcedAdvance.remove(key)
+        }
         if (ahead > 0f && ahead <= 2000f && announcedAdvance.putIfAbsent(key, limit) == null) {
             pending.add(AdvanceNotice(id, limit, routeRevision))
         }
@@ -903,7 +919,7 @@ class MyLocationService : LifecycleService() {
         gpsStatus == NavigationGpsStatus.AVAILABLE && hasAdvanceRoutePosition &&
             notice.routeRevision == routeRevision &&
             notice.limitation.oddDirection == (SharedPref.getValue(baseContext) != 0) &&
-            announcedAdvance[notice.limitation.oddDirection to notice.id] == notice.limitation
+            announcedAdvance[notice.limitation.oddDirection to notice.id]?.sameSavedWarning(notice.limitation) == true
 
     private suspend fun playAdvanceNotice(notice: AdvanceNotice) {
         val limit = notice.limitation
@@ -1107,10 +1123,20 @@ class MyLocationService : LifecycleService() {
                 // Длина линии состава без запаса, который используется в предупреждениях.
                 val trainLengthMeters = (SharedPref.getValueUsl(baseContext).toFloatOrNull() ?: 0f) * 14
                 val moving = currentLocation.speed > 0.4 || isDebag
-                val match: RoutePosition?
+                val match = matchRoutePosition(currentLocation, oddDirection, trainLengthMeters)
+                if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
+                matchedTrackPoint = match?.pointIndex ?: -1
+                val matchedRoute = match != null
+                hasAdvanceRoutePosition = matchedRoute
+                val mileageReading = readMileage(mileageRouteId, currentLocation, match?.distance)
+                if (match != null) distance = match.distance
+                val routeDistances = warningDistances
+                val measuredWarningsForFix = useMeasuredWarningPositions && matchedRoute && mileageRouteId != null
+                val pendingAdvance = mutableListOf<AdvanceNotice>()
                 if (moving) {
                     // # Кодекс: Дожидаемся чтения базы перед расчётом предупреждений для текущей точки.
                     try {
+                        readSpeedLimits(oddDirection)
                         if (oddDirection) readNechetRouteTables() else readChetRouteTables()
                     } catch (e: SQLiteException) {
                         Log.e("MyLocationService", "Could not read route tables for GPS update", e)
@@ -1118,25 +1144,14 @@ class MyLocationService : LifecycleService() {
                     }
                     if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
 
-                    match = matchRoutePosition(currentLocation, oddDirection, trainLengthMeters)
-                    if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
-                    matchedTrackPoint = match?.pointIndex ?: -1
-                    val matchedRoute = match != null
-                    hasAdvanceRoutePosition = matchedRoute
-                    if (longTrackSelected && !matchedRoute) {
+                    if ((longTrackSelected || useMeasuredWarningPositions) && !matchedRoute) {
                         measuredPosition = null
                         continue
                     }
-                    if (match != null) {
-                        distance = match.distance
-                        Log.d("MyLog", "distance: $distance")
-                    }
-                    val pendingAdvance = mutableListOf<AdvanceNotice>()
 
                     // # Кодекс: предыдущий запрос не должен влиять на следующую точку GPS.
                     brakeAnnouncementRequested = false
-                    val routeDistances = warningDistances
-                    if (routeDistances != null && matchedTrackPoint >= 0 && mileageRouteId != null) {
+                    if (measuredWarningsForFix) {
                         processMeasuredWarnings(
                             routeDistances, mileageRouteId, oddDirection, currentLocation.speed, pendingAdvance
                         )
@@ -2893,37 +2908,55 @@ class MyLocationService : LifecycleService() {
 
                     }
 
-                    if (routeDistances == null || matchedTrackPoint < 0 || mileageRouteId == null) {
+                    if (!measuredWarningsForFix) {
                         updateLegacyCompletionGap(oddDirection, currentLocation.speed)
                     }
                     completionFixNanos = currentLocation.elapsedRealtimeNanos
                     publishAudioEvents(pendingAdvance)
 
                     // # Кодекс: Публикуем километр и пикет, рассчитанные для текущей точки.
-                    val address = "км: $kmDistance пк: $pkDistance"
+                    val correctedMeters = mileageDisplay?.meters?.roundToInt()
+                    val displayKm = correctedMeters?.let { it / 1000 + 1 } ?: kmDistance
+                    val displayPicket = correctedMeters?.let { it % 1000 / 100 + 1 } ?: pkDistance
+                    val address = "км: $displayKm пк: $displayPicket"
                     val notification = if (unresolvedRouteWarnings > 0) {
                         "$address. ${getString(R.string.warning_unresolved, unresolvedRouteWarnings)}"
                     } else address
                     SharedPref.setValueNotification(baseContext, notification)
                     publishNavigationNotification()
                 } else {
-                    // A calibration mark can also be taken at a station while the train is stopped.
-                    match = if (mileageRouteId != null) {
-                        matchRoutePosition(currentLocation, oddDirection, trainLengthMeters)
-                    } else null
-                    if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
-                    matchedTrackPoint = match?.pointIndex ?: -1
-                    measuredPosition = warningDistances?.let { route ->
-                        matchedTrackPoint.takeIf { it >= 0 }?.let {
-                            val position = route.atPoint(it)
-                            if (route.reverseFor(oddDirection)) -position else position
+                    if (mileageRouteId != null && matchedRoute) {
+                        try {
+                            readSpeedLimits(oddDirection)
+                        } catch (e: SQLiteException) {
+                            Log.e(TAG, "Could not read speed limits while stopped", e)
+                            continue
                         }
-                    }
+                        if (revisionAtStart != routeRevision || !canProcess(currentLocation)) continue
+                        if (measuredWarningsForFix) {
+                            processMeasuredWarnings(
+                                routeDistances, mileageRouteId, oddDirection, 0f, pendingAdvance, advanceOnly = true,
+                            )
+                        } else {
+                            measuredPosition = null
+                            val meters = distance.toInt().coerceAtLeast(0)
+                            kmDistance = meters / 1000 + 1
+                            pkDistance = meters % 1000 / 100 + 1
+                            val current = savedRouteLimits(oddDirection).associate { it.id to it }
+                            announcedAdvance.keys.removeAll { (odd, id) -> odd == oddDirection && id !in current }
+                            for (item in current.values) {
+                                collectAdvanceWarning(item.id, AdvanceLimitation(
+                                    item.speed, item.start.kilometer, item.start.picket,
+                                    item.finish.kilometer, item.finish.picket, oddDirection,
+                                ), pendingAdvance)
+                            }
+                        }
+                    } else measuredPosition = null
                     completionPosition = measuredPosition ?: match?.distance?.toDouble()?.let {
                         if (oddDirection) -it else it
                     } ?: Double.NEGATIVE_INFINITY
                     completionFixNanos = currentLocation.elapsedRealtimeNanos
-                    audioEventsReady.trySend(Unit)
+                    publishAudioEvents(pendingAdvance)
                 }
 
                 // # Кодекс: для прогресса используем тот же отступ по длине состава, что и при снятии предупреждения.
@@ -2931,7 +2964,7 @@ class MyLocationService : LifecycleService() {
                 // # Кодекс: сортируем предупреждения по началу участка в порядке движения.
                 val byStart = compareBy<ListOgrFakt1>({ it.nachalo }, { it.piketNachalo })
                 val displayOrder = if (oddDirection) byStart.reversed() else byStart
-                val activeLimitationsSnapshot = if (warningDistances != null) activeLimitations else activeLimitations
+                val activeLimitationsSnapshot = if (useMeasuredWarningPositions) activeLimitations else activeLimitations
                     .associateBy { it.idService }.values
                     .sortedWith(displayOrder)
                     // # Кодекс: прогресс рассчитываем отдельно для каждого ограничения по позиции на маршруте.
@@ -2943,20 +2976,6 @@ class MyLocationService : LifecycleService() {
                             )
                         )
                     }
-                val matchedDistance = match?.distance
-                val mileageReading = if (mileageRouteId != null &&
-                    matchedDistance != null && matchedDistance in 0f..MAX_ROUTE_METERS.toFloat()
-                ) {
-                    val section = warningDistances?.sectionAt(matchedTrackPoint).takeIf { mileageUsesSections }
-                    val meters = matchedDistance.toDouble()
-                    if (mileageMarksChanged) {
-                        mileageMarksChanged = false
-                        mileageCorrections.update(RouteMileageCorrections(mileageStore.load(mileageRouteId), mileageRanges), meters, section)
-                    }
-                    val corrected = mileageCorrections.read(meters, section)
-                    mileageDisplay = if (mileageCorrections.isEnabled) MileageDisplay(mileageRouteId, corrected) else null
-                    MileageReading(mileageRouteId, currentLocation.elapsedRealtimeNanos, matchedDistance, section)
-                } else null
                 val train = match?.train
                 val locModel = LocationModel(
                     currentLocation.speed,
@@ -2984,36 +3003,91 @@ class MyLocationService : LifecycleService() {
         }
     }
 
+    private fun readMileage(routeId: Int?, location: Location, raw: Float?): MileageReading? {
+        if (routeId == null || raw == null || raw !in 0f..MAX_ROUTE_METERS.toFloat()) {
+            mileageDisplay = null
+            return null
+        }
+        val section = warningDistances?.sectionAt(matchedTrackPoint).takeIf { mileageUsesSections }
+        val meters = raw.toDouble()
+        if (mileageMarksChanged) {
+            mileageMarksChanged = false
+            val savedBefore = mileageCorrections.saved
+            mileageCorrections.update(RouteMileageCorrections(mileageStore.load(routeId), mileageRanges), meters, section)
+            if (mileageCorrections.saved !== savedBefore) refreshQueuedWarningsForMileage()
+        }
+        val corrected = mileageCorrections.read(meters, section)
+        mileageDisplay = if (mileageCorrections.isEnabled) MileageDisplay(routeId, corrected) else null
+        return MileageReading(routeId, location.elapsedRealtimeNanos, raw, section)
+    }
+
+    private fun refreshQueuedWarningsForMileage() {
+        for (notice in advanceQueue) {
+            announcedAdvance.remove(notice.limitation.oddDirection to notice.id, notice.limitation)
+        }
+        advanceQueue.clear()
+        for (queue in clipQueues.values) {
+            for (clip in queue) clip.measured?.let { measuredWarnings.onClipAttempt(it, started = false) }
+            queue.clear()
+        }
+        pendingClips.clear()
+        pendingMeasuredClips.clear()
+        measuredWarnings.reprojectMileage()
+        measuredPosition = null
+        myEndLimitationSound.clear()
+        pendingLegacyTemporaryTail = null
+        completionHasAudioGap = false
+    }
+
+    private fun savedRouteLimits(oddDirection: Boolean): Sequence<RouteWarningLimit> {
+        return if (oddDirection) {
+            dataListLimitationsNechet.asSequence().map { item ->
+                RouteWarningLimit(
+                    item.idNechet, WarningAddress(item.startNechet, item.picketStartNechet),
+                    WarningAddress(item.finishNechet, item.picketFinishNechet), item.warningRoute, item.speedNechet,
+                    temporary = item.switchNechetAdd == 1,
+                )
+            }
+        } else {
+            dataListLimitationsChet.asSequence().map { item ->
+                RouteWarningLimit(
+                    item.idChet, WarningAddress(item.startChet, item.picketStartChet),
+                    WarningAddress(item.finishChet, item.picketFinishChet), item.warningRoute, item.speedChet,
+                    temporary = item.switchChetAdd == 1,
+                )
+            }
+        }.filter { it.speed in allowedSpeeds }
+    }
+
     private fun processMeasuredWarnings(
-        distances: RouteWarningDistance,
+        distances: RouteWarningDistance?,
         routeId: Int,
         oddDirection: Boolean,
         speed: Float,
         pendingAdvance: MutableList<AdvanceNotice>,
+        advanceOnly: Boolean = false,
     ) {
         if (measuredDirection != oddDirection) {
-            measuredWarnings.reset()
-            announcedAdvance.clear()
-            clearAdvanceAndTailSounds()
+            if (measuredDirection != null) {
+                measuredWarnings.reset()
+                announcedAdvance.clear()
+                clearAdvanceAndTailSounds()
+            }
             measuredDirection = oddDirection
         }
-        val reverse = distances.reverseFor(oddDirection)
-        val offset = distances.atPoint(matchedTrackPoint)
+        val reverse = distances?.reverseFor(oddDirection) ?: oddDirection
+        val offset = distances?.atPoint(matchedTrackPoint) ?: distance.toDouble()
         val position = if (reverse) -offset else offset
         measuredPosition = position
         val raw = distance.toInt().coerceAtLeast(0)
         kmDistance = raw / 1000 + 1
         pkDistance = raw % 1000 / 100 + 1
         val clearance = (SharedPref.getValueUsl(baseContext).toDoubleOrNull() ?: 0.0) * 14.0 + 50.0
-        val events = RouteWarningEvents(distances, routeId, reverse, oddDirection)
+        val events = RouteWarningEvents(
+            distances, routeId, reverse, oddDirection, mileageCorrections.saved, mileageUsesSections, nominalWarningMileage,
+        )
+        savedRouteLimits(oddDirection).forEach(events::addLimit)
         if (oddDirection) {
-            for (item in dataListLimitationsNechet) {
-                if (item.speedNechet in allowedSpeeds) events.addLimit(RouteWarningLimit(
-                    item.idNechet, WarningAddress(item.startNechet, item.picketStartNechet),
-                    WarningAddress(item.finishNechet, item.picketFinishNechet), item.warningRoute, item.speedNechet,
-                    temporary = item.switchNechetAdd == 1,
-                ))
-            }
             for (item in dataListBrakesNechet) events.addBrake(RouteWarningPoint(
                 item.idNechet, WarningAddress(item.startNechet, item.picketStartNechet),
                 item.warningRoute, item.fieldNechetCustom,
@@ -3026,13 +3100,6 @@ class MyLocationService : LifecycleService() {
                 item.warningRoute, item.fieldNechetCustom,
             ))
         } else {
-            for (item in dataListLimitationsChet) {
-                if (item.speedChet in allowedSpeeds) events.addLimit(RouteWarningLimit(
-                    item.idChet, WarningAddress(item.startChet, item.picketStartChet),
-                    WarningAddress(item.finishChet, item.picketFinishChet), item.warningRoute, item.speedChet,
-                    temporary = item.switchChetAdd == 1,
-                ))
-            }
             for (item in dataListBrakesChet) events.addBrake(RouteWarningPoint(
                 item.idChet, WarningAddress(item.startChet, item.picketStartChet),
                 item.warningRoute, item.fieldChetCustom,
@@ -3059,25 +3126,28 @@ class MyLocationService : LifecycleService() {
                     it.end + clearance - position in 0.0..room
             }
         val current = events.limits.associate { it.id to it.limit }
-        announcedAdvance.entries.removeAll { (key, value) -> current[key.second] != value }
-        val frame = measuredWarnings.update(position, speed * 3.6, clearance, events.points, events.limits)
-        for (clip in frame.clips) {
-            val soundId = trackSoundsMap[clip.slot]
-            if (soundId != null) {
-                val finalTail = finalTemporaryTail?.takeIf {
-                    clip.clearedLimit?.temporary == true && clip.clearedLimit.end == lastTemporaryEnd
-                }
-                pendingMeasuredClips.add(QueuedNavigationClip(soundId, clip, finalTail))
+        announcedAdvance.entries.removeAll { (key, value) ->
+            key.first == oddDirection && current[key.second]?.sameSavedWarning(value) != true
+        }
+        val active = if (advanceOnly) {
+            for (entry in events.limits) collectAdvanceWarning(entry.id, entry.limit, pendingAdvance)
+            events.limits.filter { it.start - position <= 2000 && position < it.end + clearance }.sortedBy { it.start }
+        } else {
+            val frame = measuredWarnings.update(position, speed * 3.6, clearance, events.points, events.limits)
+            for (clip in frame.clips) {
+                val soundId = trackSoundsMap[clip.slot]
+                if (soundId != null) {
+                    val finalTail = finalTemporaryTail?.takeIf {
+                        clip.clearedLimit?.temporary == true && clip.clearedLimit.end == lastTemporaryEnd
+                    }
+                    pendingMeasuredClips.add(QueuedNavigationClip(soundId, clip, finalTail))
+                } else measuredWarnings.onClipAttempt(clip, started = false)
             }
-            else measuredWarnings.onClipAttempt(clip, started = false)
+            for (entry in frame.advances) collectAdvanceWarning(entry.id, entry.limit, pendingAdvance)
+            if (SharedPref.getValueDeleteId(baseContext) != -1) SharedPref.setValueDeleteId(baseContext, -1)
+            frame.active
         }
-        for (entry in frame.advances) {
-            collectAdvanceWarning(entry.id, entry.limit, pendingAdvance)
-        }
-        if (SharedPref.getValueDeleteId(baseContext) != -1) {
-            SharedPref.setValueDeleteId(baseContext, -1)
-        }
-        activeLimitations = frame.active.map { entry ->
+        activeLimitations = active.map { entry ->
             val limit = entry.limit
             val progress = ((position - entry.start) / (entry.end - entry.start + clearance))
                 .coerceIn(0.0, 1.0).times(100).toInt()
@@ -3103,12 +3173,23 @@ class MyLocationService : LifecycleService() {
         }
     }
 
+    private suspend fun readSpeedLimits(oddDirection: Boolean) {
+        if (oddDirection) {
+            dataListLimitationsNechet = readRouteTable(
+                myDbManagerLimitations::openDb,
+                myDbManagerLimitations::closeDb,
+                myDbManagerLimitations::readDbDataLimitationsNechet,
+            ).filter { it.warningRoute?.routeId?.let { id -> id == requestedRouteId } ?: true }
+        } else {
+            dataListLimitationsChet = readRouteTable(
+                myDbManagerLimitations::openDb,
+                myDbManagerLimitations::closeDb,
+                myDbManagerLimitations::readDbDataLimitationsChet,
+            ).filter { it.warningRoute?.routeId?.let { id -> id == requestedRouteId } ?: true }
+        }
+    }
+
     private suspend fun readNechetRouteTables() {
-        dataListLimitationsNechet = readRouteTable(
-            myDbManagerLimitations::openDb,
-            myDbManagerLimitations::closeDb,
-            myDbManagerLimitations::readDbDataLimitationsNechet
-        ).filter { it.warningRoute?.routeId?.let { id -> id == requestedRouteId } ?: true }
         dataListCustomFieldNechet = readRouteTable(
             myDbManagerCustomField::openDb,
             myDbManagerCustomField::closeDb,
@@ -3127,11 +3208,6 @@ class MyLocationService : LifecycleService() {
     }
 
     private suspend fun readChetRouteTables() {
-        dataListLimitationsChet = readRouteTable(
-            myDbManagerLimitations::openDb,
-            myDbManagerLimitations::closeDb,
-            myDbManagerLimitations::readDbDataLimitationsChet
-        ).filter { it.warningRoute?.routeId?.let { id -> id == requestedRouteId } ?: true }
         dataListCustomFieldChet = readRouteTable(
             myDbManagerCustomField::openDb,
             myDbManagerCustomField::closeDb,

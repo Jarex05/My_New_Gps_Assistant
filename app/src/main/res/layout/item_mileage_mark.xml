@@ -5,7 +5,7 @@
     android:layout_height="wrap_content"
     android:ellipsize="end"
     android:gravity="center_vertical"
-    android:maxLines="1"
+    android:maxLines="2"
     android:minHeight="48dp"
     android:paddingStart="24dp"
     android:paddingEnd="24dp"

@@ -247,8 +247,8 @@
     <string name="mileage_address">%1$d км %2$03d м</string>
     <string name="mileage_map_reading">По исходной карте в формате КЛУБ‑У — %1$s</string>
     <string name="mileage_reference">Показание КЛУБ‑У</string>
-    <string name="mileage_kilometer">Километр</string>
-    <string name="mileage_meter">Метры от начала километра</string>
+    <string name="mileage_kilometer">Километр (до 4 цифр)</string>
+    <string name="mileage_meter">Метры от начала километра (до 3 цифр)</string>
     <string name="mileage_live_update">После сохранения показание на экране плавно изменится по мере движения.</string>
     <string name="mileage_save">Сохранить</string>
     <string name="mileage_back">К отметкам</string>
@@ -258,7 +258,8 @@
     <string name="mileage_confirm_delete_all">Удалить все сохранённые поправки и черновики для маршрута «%1$s»?</string>
     <string name="mileage_kilometer_error">Введите километр от 0 до 9999.</string>
     <string name="mileage_meter_error">Введите от 0 до 999 метров.</string>
-    <string name="mileage_conflicting_mark">Проверьте соседние отметки. У большей отметки карты показание КЛУБ‑У должно быть больше.</string>
+    <string name="mileage_mark_overridden">Не применяется из-за более новой отметки.</string>
+    <string name="mileage_save_error">Не удалось сохранить отметку.</string>
     <string name="mileage_review_mark">%1$s · проверьте показание</string>
     <string name="mileage_section_pending">Участок нужно уточнить</string>
     <string name="mileage_choose_section">На каком участке сделана отметка?</string>

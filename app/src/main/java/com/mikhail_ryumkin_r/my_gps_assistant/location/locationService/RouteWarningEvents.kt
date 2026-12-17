@@ -21,10 +21,13 @@ internal data class RouteWarningLimit(
 )
 
 internal class RouteWarningEvents(
-    private val distances: RouteWarningDistance,
+    private val distances: RouteWarningDistance?,
     private val routeId: Int,
     private val reverse: Boolean,
     private val oddDirection: Boolean = reverse,
+    private val corrections: RouteMileageCorrections? = null,
+    private val correctionsBySection: Boolean = false,
+    private val nominalMileage: IntRange? = null,
 ) {
     val points = mutableListOf<MeasuredPointWarning>()
     val limits = mutableListOf<MeasuredSpeedWarning>()
@@ -36,9 +39,16 @@ internal class RouteWarningEvents(
 
     fun addLimit(item: RouteWarningLimit) {
         if (item.binding != null && item.binding.routeId != routeId) return
-        val range = distances.resolveRange(
-            item.start, item.finish, item.binding?.section, reverse, item.binding?.finishSection,
-        )
+        val range = if (distances != null) {
+            distances.resolveRange(
+                item.start, item.finish, item.binding?.section, reverse, item.binding?.finishSection,
+                corrections, correctionsBySection,
+            )
+        } else {
+            val start = nominalTarget(item.start)
+            val finish = nominalTarget(item.finish, end = true)
+            if (start != null && finish != null && oriented(start) <= oriented(finish)) start to finish else null
+        }
         if (range == null) {
             val before = unresolved
             checkUnresolved(item.start, item.binding, item.finish)
@@ -91,9 +101,24 @@ internal class RouteWarningEvents(
 
     private fun target(item: RouteWarningPoint): Double? {
         if (item.binding != null && item.binding.routeId != routeId) return null
-        val value = distances.resolve(item.address, item.binding?.section, reverse)
+        val value = if (distances != null) {
+            distances.resolve(item.address, item.binding?.section, reverse,
+                corrections = corrections, correctionsBySection = correctionsBySection)
+        } else nominalTarget(item.address)
         if (value == null) checkUnresolved(item.address, item.binding)
         return value?.let(::oriented)
+    }
+
+    private fun nominalTarget(address: WarningAddress, end: Boolean = false): Double? {
+        val range = nominalMileage ?: return null
+        if (!address.isValid) return null
+        val first = corrections?.correctedMeters(range.first.toDouble()) ?: range.first.toDouble()
+        val last = corrections?.correctedMeters(range.last.toDouble()) ?: range.last.toDouble()
+        val lower = maxOf(address.firstMeter.toDouble(), first)
+        val upper = minOf(address.firstMeter + 98.0, last)
+        if (lower > upper) return null
+        val target = if (reverse != end) upper else lower
+        return corrections?.originalMeters(target)?.coerceIn(range.first.toDouble(), range.last.toDouble()) ?: target
     }
 
     private fun checkUnresolved(
@@ -101,8 +126,8 @@ internal class RouteWarningEvents(
         binding: WarningRouteBinding?,
         finish: WarningAddress? = null,
     ) {
-        if (binding != null || distances.sectionsFor(address).size > 1 ||
-            (finish != null && distances.sectionsFor(finish).size > 1)
+        if (binding != null || (distances?.sectionsFor(address)?.size ?: 0) > 1 ||
+            (finish != null && (distances?.sectionsFor(finish)?.size ?: 0) > 1)
         ) unresolved++
     }
 }

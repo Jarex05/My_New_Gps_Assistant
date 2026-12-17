@@ -2,6 +2,7 @@ package com.mikhail_ryumkin_r.my_gps_assistant.fragments
 
 import android.app.AlertDialog
 import android.content.Context
+import android.text.InputFilter
 import android.text.InputType
 import android.view.View.MeasureSpec
 import android.widget.ArrayAdapter
@@ -14,6 +15,7 @@ import android.widget.Toast
 import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.KlubMileage
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageMark
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageCorrections
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageStore
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningProfile
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.sectionsForMileage
@@ -35,7 +37,9 @@ internal class RouteMileageDialog(
     private fun loadMarks() = store.load(routeId).withKnownMileageSections(mileageRanges)
 
     fun show() {
-        val marks = loadMarks()
+        val saved = loadMarks()
+        val corrections = RouteMileageCorrections(saved, mileageRanges)
+        val marks = saved.sortedWith(compareBy(MileageMark::routeMeters, MileageMark::section))
         val builder = AlertDialog.Builder(context)
             .setTitle(context.getString(R.string.mileage_route_title, routeTitle))
             .setNegativeButton(android.R.string.cancel, null)
@@ -50,7 +54,11 @@ internal class RouteMileageDialog(
                 when {
                     mark.referenceNeedsReview -> context.getString(R.string.mileage_review_mark, raw)
                     reference == null -> context.getString(R.string.mileage_draft, raw)
-                    else -> context.getString(R.string.mileage_mark, raw, address(reference), reference - mark.routeMeters)
+                    else -> {
+                        val reading = context.getString(R.string.mileage_mark, raw, address(reference), reference - mark.routeMeters)
+                        if (corrections.uses(mark) || (mileageRanges != null && mark.section == null)) reading
+                        else "$reading\n${context.getString(R.string.mileage_mark_overridden)}"
+                    }
                 }
             }
             val adapter = if (mileageRanges == null) {
@@ -154,8 +162,8 @@ internal class RouteMileageDialog(
     }
 
     private fun edit(mark: MileageMark, section: Int? = mark.section) {
-        val kilometer = numberField(R.string.mileage_kilometer)
-        val meter = numberField(R.string.mileage_meter)
+        val kilometer = numberField(R.string.mileage_kilometer, KlubMileage.kilometers.last.toString().length)
+        val meter = numberField(R.string.mileage_meter, KlubMileage.meters.last.toString().length)
         mark.enteredReferenceMeters?.let {
             val reference = KlubMileage.at(it)
             kilometer.setText(reference.kilometer.toString())
@@ -204,7 +212,7 @@ internal class RouteMileageDialog(
                         editor.dismiss()
                         show()
                     } else {
-                        meter.error = context.getString(R.string.mileage_conflicting_mark)
+                        meter.error = context.getString(R.string.mileage_save_error)
                     }
                 }
             }
@@ -229,8 +237,9 @@ internal class RouteMileageDialog(
         return context.getString(R.string.mileage_address, mileage.kilometer, mileage.meter)
     }
 
-    private fun numberField(label: Int) = EditText(context).apply {
+    private fun numberField(label: Int, maxDigits: Int) = EditText(context).apply {
         hint = context.getString(label)
         inputType = InputType.TYPE_CLASS_NUMBER
+        filters = arrayOf(InputFilter.LengthFilter(maxDigits))
     }
 }

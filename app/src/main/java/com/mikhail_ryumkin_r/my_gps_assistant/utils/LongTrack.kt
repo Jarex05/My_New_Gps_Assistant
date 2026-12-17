@@ -91,6 +91,14 @@ internal class LongTrack private constructor(
             }
         }
 
+    fun mileageRange(): IntRange = RandomAccessFile(file, "r").use { input ->
+        input.seek(offset(0) + 2 * Double.SIZE_BYTES)
+        val first = input.readDouble().toInt()
+        input.seek(offset(pointCount.toLong() - 1) + 2 * Double.SIZE_BYTES)
+        val last = input.readDouble().toInt()
+        minOf(first, last)..maxOf(first, last)
+    }
+
     fun mapLines(
         south: Double,
         north: Double,

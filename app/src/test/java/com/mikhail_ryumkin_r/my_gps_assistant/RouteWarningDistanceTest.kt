@@ -1,6 +1,7 @@
 package com.mikhail_ryumkin_r.my_gps_assistant
 
 import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MeasuredPointWarning
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MeasuredRouteWarnings
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageMark
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageCorrections
@@ -10,6 +11,8 @@ import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarn
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningPoint
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningProfile
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.useTwoKilometerOpening
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFilePoint
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFileFormat
 import java.io.File
 import java.util.zip.GZIPInputStream
@@ -20,6 +23,83 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RouteWarningDistanceTest {
+    @Test
+    fun mileageChangeKeepsPlayedPointWarningsButRequeuesUnplayedOnes() {
+        val scheduler = MeasuredRouteWarnings()
+        val points = listOf(
+            MeasuredPointWarning(1, 9, 500.0, 500, 0),
+            MeasuredPointWarning(2, 11, 800.0, 800, 0),
+        )
+        val initial = scheduler.update(100.0, 40.0, 50.0, points, emptyList())
+        scheduler.onClipAttempt(initial.clips.single { it.slot == 9 }, started = true)
+        scheduler.reprojectMileage()
+        val recalibrated = points.map { it.copy(target = it.target - 50) }
+        val next = scheduler.update(100.0, 40.0, 50.0, recalibrated, emptyList())
+        assertEquals(listOf(11), next.clips.map { it.slot })
+    }
+
+    @Test
+    fun calibrationMovesSpeedAndPointWarningsAndKeepsTailClearanceInRouteMeters() {
+        val raw = 6_905_910.0
+        val corrected = 6_906_250
+        val address = WarningAddress(6908, 10)
+        val corrections = RouteMileageCorrections(listOf(MileageMark(raw.toInt(), corrected)))
+        val events = RouteWarningEvents(
+            null, 1, reverse = false, corrections = corrections, nominalMileage = 6_900_000..6_920_000,
+        )
+        events.addLimit(RouteWarningLimit(1, address, address, null, 25, temporary = true))
+        events.addCustomField(RouteWarningPoint(2, address, null, "Переезд"))
+        events.addBrake(RouteWarningPoint(3, address, null, "Проба тормозов"))
+        events.addPantograph(RouteWarningPoint(4, address, null, ""))
+        val limit = events.limits.single()
+        val ahead = limit.limit.metersAhead(raw.toFloat(), raw)
+        assertEquals(1651f, ahead, 0f)
+        assertFalse(useTwoKilometerOpening(ahead))
+        assertEquals(setOf(0, 500, 800, 3000, 4000), events.points.map { it.lead }.toSet())
+        assertTrue(events.points.all { it.target == limit.start })
+        val clearAt = limit.end + 1044.0
+        val scheduler = MeasuredRouteWarnings()
+        assertTrue(scheduler.update(clearAt - 1, 25.0, 1044.0, emptyList(), events.limits).clips.none { it.slot == 33 })
+        assertEquals(limit, scheduler.update(clearAt, 25.0, 1044.0, emptyList(), events.limits).clips.single().clearedLimit)
+        assertEquals(limit.end, events.lastTemporaryEnd!!, 0.0)
+    }
+
+    @Test
+    fun reverseTravelUsesCorrectedEndAndCannotClearAtTheOldBoundary() {
+        val address = WarningAddress(10, 4)
+        val corrections = RouteMileageCorrections(listOf(MileageMark(9_200, 9_350)))
+        val events = RouteWarningEvents(null, 1, reverse = true, corrections = corrections, nominalMileage = 0..15_000)
+        events.addLimit(RouteWarningLimit(1, address, address, null, 25, temporary = true))
+        val limit = events.limits.single()
+        val oldClearance = -9_301.0 + 1_044
+        val scheduler = MeasuredRouteWarnings()
+        fun at(position: Double) = scheduler.update(position, 25.0, 1_044.0, emptyList(), events.limits)
+        assertTrue(at(oldClearance - 1).clips.none { it.slot == 33 })
+        assertTrue(at(oldClearance).clips.none { it.slot == 33 })
+        assertEquals(limit, at(oldClearance + 150).clips.single().clearedLimit)
+    }
+
+    @Test
+    fun correctedAddressResolutionKeepsBranchBindingAndPhysicalDistance() {
+        var index = 0
+        val route = RouteWarningDistance.read(900) {
+            val raw = if (index < 500) index + 1000 else index - 500
+            TrackFilePoint(0.0, index++ * 0.00001, raw.toDouble())
+        }
+        val corrections = RouteMileageCorrections(
+            listOf(MileageMark(1150, 1100, section = 0), MileageMark(1250, 1250, section = 0)),
+            route.mileageRanges(),
+        )
+        val first = WarningAddress(2, 2)
+        val second = WarningAddress(1, 2)
+        val corrected = route.resolveRange(first, second, 0, false, 1, corrections, true)!!
+        val expected = route.atPoint(150) + (route.atPoint(151) - route.atPoint(150)) * (2.0 / 3.0)
+        assertEquals(expected, corrected.first, 0.0001)
+        assertEquals(route.atPoint(699), corrected.second, 0.0001)
+        assertEquals(route.atPoint(601), route.resolve(second, 1, false,
+            corrections = corrections, correctionsBySection = true)!!, 0.0001)
+    }
+
     @Test
     fun lastTemporaryLimitIsChosenByTailClearanceInEachDirection() {
         val route = readCatalog("moscow-st-petersburg")

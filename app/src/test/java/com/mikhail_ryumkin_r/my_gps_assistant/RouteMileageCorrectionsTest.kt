@@ -103,12 +103,22 @@ class RouteMileageCorrectionsTest {
     }
 
     @Test
-    fun conflictingMarksCannotReverseMileage() {
-        assertFalse(RouteMileageCorrections.isValid(
-            listOf(MileageMark(10_000, 10_500), MileageMark(10_400, 10_300))
-        ))
-        assertFalse(RouteMileageCorrections.isValid(
-            listOf(MileageMark(10_000, 10_500), MileageMark(10_100, 10_500))
-        ))
+    fun newestKlubReadingTakesPrecedenceWithoutRemovingOlderMarks() {
+        val older = MileageMark(6_913_540, 6_913_550)
+        val newest = MileageMark(6_913_562, 6_913_500)
+        val later = MileageMark(6_915_000, 6_915_030)
+        val marks = listOf(older, later, newest)
+        assertTrue(RouteMileageCorrections.isValid(marks))
+        val corrections = RouteMileageCorrections(marks)
+        assertFalse(corrections.uses(older))
+        assertTrue(corrections.uses(newest))
+        assertTrue(corrections.uses(later))
+        assertEquals(6_913_500.0, corrections.correctedMeters(6_913_562.0), 0.0)
+        assertEquals(6_913_562.0, corrections.originalMeters(6_913_500.0), 0.0)
+        assertTrue(RouteMileageCorrections(marks - newest).uses(older))
+
+        val equalReading = newest.copy(referenceMeters = older.referenceMeters)
+        assertTrue(RouteMileageCorrections.isValid(listOf(older, equalReading)))
+        assertFalse(RouteMileageCorrections(listOf(older, equalReading)).uses(older))
     }
 }
