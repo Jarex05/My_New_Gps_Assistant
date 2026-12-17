@@ -15,12 +15,14 @@ internal data class MeasuredSpeedWarning(
     val limit: AdvanceLimitation,
     val start: Double,
     val end: Double,
+    val temporary: Boolean = false,
 )
 
 internal data class MeasuredClip(
     val slot: Int,
     val expiresAt: Double,
     val point: MeasuredPointWarning? = null,
+    val clearedLimit: MeasuredSpeedWarning? = null,
 ) {
     fun isCurrent(position: Double?): Boolean = position != null && position < expiresAt
 }
@@ -89,7 +91,7 @@ internal class MeasuredRouteWarnings {
             if (position >= clearAt && position <= clearAt + 85 &&
                 previousPosition?.let { it < clearAt } == true && cleared.add(warning)
             ) {
-                clips.add(MeasuredClip(33, clearAt + 85))
+                clips.add(MeasuredClip(33, clearAt + 85, clearedLimit = warning))
                 speeding.remove(warning)
             }
         }

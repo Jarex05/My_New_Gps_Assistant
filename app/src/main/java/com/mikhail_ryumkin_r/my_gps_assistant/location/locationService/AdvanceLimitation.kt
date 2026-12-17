@@ -1,5 +1,9 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.location.locationService
 
+internal const val TEMPORARY_LIMITS_COMPLETION_PHRASE = "Временные ограничения скорости на маршруте закончились."
+
+internal fun useTwoKilometerOpening(metersAhead: Float): Boolean = metersAhead > 1900f
+
 internal data class AdvanceSpeechParts(
     val speed: String,
     val section: String,

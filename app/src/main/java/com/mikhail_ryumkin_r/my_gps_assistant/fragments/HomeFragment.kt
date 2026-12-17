@@ -674,6 +674,11 @@ class HomeFragment : Fragment() {
             map.overlays.remove(mLocOverlay)
         }
         mLocOverlay = object : MyLocationNewOverlay(mLocProvider, map) {
+            init {
+                setPersonIcon(mDirectionArrowBitmap)
+                setPersonAnchor(0.5f, 0.5f)
+            }
+
             override fun drawMyLocation(canvas: Canvas, projection: Projection, lastFix: Location) {
                 val track = model.currentTrack.value
                 if (!isServiceRunning || track == null) {
@@ -763,7 +768,9 @@ class HomeFragment : Fragment() {
 
     private fun updateTrainOverlay(location: LocationModel) {
         val now = SystemClock.elapsedRealtimeNanos()
-        if (location.trainGeometry.size < 2 || !NavigationGpsWatchdog.isFresh(location.trainFixNanos, now)) {
+        if (location.routeId != model.currentTrack.value?.id || location.trainGeometry.size < 2 ||
+            !NavigationGpsWatchdog.isFresh(location.trainFixNanos, now)
+        ) {
             clearTrainOverlay()
             return
         }

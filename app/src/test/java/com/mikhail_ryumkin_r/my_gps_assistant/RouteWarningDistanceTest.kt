@@ -21,6 +21,29 @@ import org.junit.Test
 
 class RouteWarningDistanceTest {
     @Test
+    fun lastTemporaryLimitIsChosenByTailClearanceInEachDirection() {
+        val route = readCatalog("moscow-st-petersburg")
+        val first = WarningAddress(205, 1)
+        val second = WarningAddress(211, 1)
+        for (reverse in listOf(false, true)) {
+            val events = RouteWarningEvents(route, 1, reverse)
+            val start = if (reverse) second else first
+            val end = if (reverse) first else second
+            events.addLimit(RouteWarningLimit(1, start, end, null, 25, temporary = true))
+            events.addLimit(RouteWarningLimit(2, start, start, null, 40, temporary = true))
+            events.addLimit(RouteWarningLimit(3, end, end, null, 50))
+            val temporary = events.limits.single { it.id == 1 }
+            assertEquals(temporary.end, events.lastTemporaryEnd!!, 0.0)
+            val scheduler = MeasuredRouteWarnings()
+            val clearAt = temporary.end + 1044.0
+            fun at(position: Double) = scheduler.update(position, 0.0, 1044.0, events.points, events.limits).clips
+            assertTrue(at(clearAt - 1).none { it.slot == 33 })
+            assertEquals(setOf(1, 3), at(clearAt).mapNotNull { it.clearedLimit?.id }.toSet())
+            assertTrue(at(clearAt + 1).none { it.slot == 33 })
+        }
+    }
+
+    @Test
     fun petersburgSpeedWarningTriggersBeforeMileageJumpInBothDirections() {
         val route = readCatalog("moscow-st-petersburg")
         val forward = RouteWarningEvents(route, 1, reverse = false)

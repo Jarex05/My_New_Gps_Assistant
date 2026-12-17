@@ -41,7 +41,7 @@ internal class OfflineLimitationVoice(private val context: Context) {
         }
     }
 
-    suspend fun speak(text: String, kilometer: Int? = null): Boolean {
+    suspend fun speak(text: String, kilometer: Int? = null, canStart: () -> Boolean = { true }): Boolean {
         stop()
         val request = generation
         return try {
@@ -61,7 +61,7 @@ internal class OfflineLimitationVoice(private val context: Context) {
             val pcm = withContext(Dispatchers.IO) {
                 openFragmentArchive().use { archive -> cache.render(text, archive, continuous) }
             }
-            if (request != generation || pcm.isEmpty()) return false
+            if (request != generation || pcm.isEmpty() || !canStart()) return false
             play(pcm)
         } catch (e: CancellationException) {
             throw e
@@ -218,6 +218,9 @@ internal fun renderBogdanSpeech(
 ): ByteArray {
     if (text.any(Char::isDigit)) throw IOException("Все числа в озвучке должны быть записаны словами")
     val tokens = spokenToken.findAll(text.lowercase(Locale.ROOT)).map { it.value }.toList()
+    val nearbyOpeningEnd = if (tokens.take(3) == listOf("впереди", "ограничение", "скорости")) {
+        tokens.indexOf("час").takeIf { it > 3 && tokens[it - 1] == "в" } ?: -1
+    } else -1
     val kilometerOrdinal = (tokens.indexOf("километре") - 1).takeIf { index ->
         index >= 0 && tokens[index] != "же" && tokens[index] != "данном"
     }
@@ -261,18 +264,21 @@ internal fun renderBogdanSpeech(
             else readFragment(tokens.subList(index, index + count).joinToString(" "))
         val next = index + count
         val joinsLocation = next in locationStart..locationEnd
+        val joinsNearbyOpening = next <= nearbyOpeningEnd
         val trimsLengthStart = inLength
         inLength = inLength || word == "длиной"
         val joinsLength = inLength && tokens.getOrNull(next)?.firstOrNull()?.isLetter() == true
         // # Кодекс: убираем тишину на стыках слов внутри адреса, сохраняя межфразовые паузы.
         output.writeSpeechClip(
             pcm,
-            trimStart = index in locationStart..locationEnd || trimsLengthStart,
-            trimEnd = joinsLocation || joinsLength,
+            trimStart = index in locationStart..locationEnd || trimsLengthStart || index in 1..nearbyOpeningEnd,
+            trimEnd = joinsLocation || joinsLength || joinsNearbyOpening,
             soften = index == kilometerOrdinal
         )
         index += count
-        if (!joinsLocation && !joinsLength && index < tokens.size && tokens[index].first().isLetter()) {
+        if (!joinsLocation && !joinsLength && !joinsNearbyOpening &&
+            index < tokens.size && tokens[index].first().isLetter()
+        ) {
             output.write(ByteArray(BOGDAN_SAMPLE_RATE * 12 / 500))
         }
     }

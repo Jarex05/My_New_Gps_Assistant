@@ -3,9 +3,11 @@ package com.mikhail_ryumkin_r.my_gps_assistant
 import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbNameClass
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.AdvanceLimitation
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.BogdanPcmCache
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.TEMPORARY_LIMITS_COMPLETION_PHRASE
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.readContinuousKilometer
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.renderBogdanSpeech
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.spokenKilometer
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.useTwoKilometerOpening
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.usesContinuousKilometer
 import java.io.File
 import java.io.FileInputStream
@@ -17,6 +19,50 @@ import org.junit.Test
 
 // # Кодекс: проверяем склонение и длину участка с учётом обоих граничных пикетов в обоих направлениях.
 class AdvanceLimitationTest {
+    @Test
+    fun temporaryLimitsCompletionPlaysOneCompleteBogdanRecording() {
+        ZipFile(File("src/main/assets/bogdan_navigation_pcm.zip")).use { archive ->
+            val name = TEMPORARY_LIMITS_COMPLETION_PHRASE.lowercase().removeSuffix(".")
+            val entry = checkNotNull(archive.getEntry(name))
+            val recording = archive.getInputStream(entry).use { it.readBytes() }
+            assertTrue(recording.size > 48_000)
+            assertTrue(BogdanPcmCache().render(TEMPORARY_LIMITS_COMPLETION_PHRASE, archive).contentEquals(recording))
+        }
+    }
+
+    @Test
+    fun nearbyWarningJoinsTheSpeedWithoutAnInsertedPause() {
+        val prefix = ByteArray(1000) { 1 }
+        val speed = ByteArray(1000) { 1 }
+        val fragments = mapOf(
+            "впереди ограничение скорости" to (prefix + ByteArray(480)),
+            "сорок километров в час" to (ByteArray(480) + speed),
+        )
+        val phrase = AdvanceLimitation(40, 7625, 5, 7625, 9, oddDirection = false).nearbyWarning()
+        val audio = renderBogdanSpeech(phrase, fragments)
+        // Keep only the three-millisecond padding on either side of the join.
+        assertTrue(audio.contentEquals(prefix + ByteArray(288) + speed))
+    }
+
+    @Test
+    fun usesTheDistanceAtPlaybackForBothKindsOfRoute() {
+        val standard = AdvanceLimitation(40, 7625, 5, 7625, 9, oddDirection = false)
+        val measured = standard.copy(measuredStart = 50_000.0)
+        for (limit in listOf(standard, measured)) {
+            val start = if (limit.measuredStart != null) 50_000.0 else 7_624_401.0
+            fun openingAt(remaining: Int): String {
+                val position = start - remaining
+                val metersAhead = limit.metersAhead(position.toFloat(), position)
+                return limit.speechParts(nearTwoKilometers = useTwoKilometerOpening(metersAhead)).speed
+            }
+            assertTrue(openingAt(2000).startsWith("Через два километра"))
+            assertTrue(openingAt(1901).startsWith("Через два километра"))
+            for (late in listOf(1900, 1700, 1100, 900, 200)) {
+                assertEquals(limit.nearbyWarning(), openingAt(late))
+            }
+        }
+    }
+
     @Test
     fun spellsCompositeKilometerAndLength() {
         val limit = AdvanceLimitation(40, 7625, 5, 7626, 6, oddDirection = false)
@@ -223,7 +269,20 @@ class AdvanceLimitationTest {
             assertTrue(renderBogdanSpeech(opening, fragments).contentEquals(continuousOpening))
             val nearby = "Впереди ограничение скорости $spokenSpeed."
             assertEquals(nearby, shared.copy(speed = speed).speechParts(nearTwoKilometers = false).speed)
-            assertTrue(renderBogdanSpeech(nearby, fragments).isNotEmpty())
+            val nearbyKey = "впереди ограничение скорости $spokenSpeed"
+            val continuousNearby = fragments.getValue(nearbyKey)
+            val endingBytes = 24_000 * Short.SIZE_BYTES
+            val nearbyEnding = continuousNearby.copyOfRange(continuousNearby.size - endingBytes, continuousNearby.size)
+            val originalEnding = continuousOpening.copyOfRange(continuousOpening.size - endingBytes, continuousOpening.size)
+            assertTrue("The recorded ending must match for $speed km/h", nearbyEnding.contentEquals(originalEnding))
+            assertTrue(renderBogdanSpeech(nearby, fragments).contentEquals(continuousNearby))
+            val detailedNearby = shared.copy(speed = speed).speechParts(nearTwoKilometers = false)
+            val usedClips = mutableListOf<String>()
+            renderBogdanSpeech(detailedNearby.openingWithLocation(), fragments.keys, null) { clip ->
+                usedClips.add(clip)
+                fragments.getValue(clip)
+            }
+            assertEquals(nearbyKey, usedClips.first())
             val continuousLimit = fragments.getValue("действует ограничение скорости $spokenSpeed")
             val laterPicket = shared.copy(speed = speed, startPicket = 3)
             val audio = renderBogdanSpeech(laterPicket.speechParts(shared).speed, fragments)

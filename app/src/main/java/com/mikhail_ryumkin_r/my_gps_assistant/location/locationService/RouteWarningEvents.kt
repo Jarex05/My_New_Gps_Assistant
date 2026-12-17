@@ -17,6 +17,7 @@ internal data class RouteWarningLimit(
     val finish: WarningAddress,
     val binding: WarningRouteBinding?,
     val speed: Int,
+    val temporary: Boolean = false,
 )
 
 internal class RouteWarningEvents(
@@ -29,6 +30,9 @@ internal class RouteWarningEvents(
     val limits = mutableListOf<MeasuredSpeedWarning>()
     var unresolved = 0
         private set
+    private var unresolvedTemporary = false
+    val lastTemporaryEnd: Double?
+        get() = if (unresolvedTemporary) null else limits.asSequence().filter { it.temporary }.maxOfOrNull { it.end }
 
     fun addLimit(item: RouteWarningLimit) {
         if (item.binding != null && item.binding.routeId != routeId) return
@@ -36,7 +40,9 @@ internal class RouteWarningEvents(
             item.start, item.finish, item.binding?.section, reverse, item.binding?.finishSection,
         )
         if (range == null) {
+            val before = unresolved
             checkUnresolved(item.start, item.binding, item.finish)
+            if (item.temporary && unresolved > before) unresolvedTemporary = true
             return
         }
         val (start, end) = range
@@ -45,7 +51,7 @@ internal class RouteWarningEvents(
             item.speed, item.start.kilometer, item.start.picket, item.finish.kilometer, item.finish.picket,
             oddDirection, measuredStart = oriented(start), measuredLength = length,
         )
-        limits.add(MeasuredSpeedWarning(item.id, limit, oriented(start), oriented(end)))
+        limits.add(MeasuredSpeedWarning(item.id, limit, oriented(start), oriented(end), item.temporary))
     }
 
     fun addBrake(item: RouteWarningPoint) {
