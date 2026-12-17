@@ -285,4 +285,5 @@
     <string name="warning_address_absent">Этот адрес или порядок границ отсутствует на выбранном маршруте.</string>
     <string name="warning_route_unavailable">Не удалось проверить предупреждение по выбранному маршруту.</string>
     <string name="warning_unresolved">Уточните участок для сохранённых предупреждений (%1$d).</string>
+    <string name="unsupported_limitation_speed">Скорость недоступна. Выберите одно из значений — %1$s км/ч.</string>
 </resources>

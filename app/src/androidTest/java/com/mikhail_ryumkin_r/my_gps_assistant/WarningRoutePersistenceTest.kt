@@ -1,6 +1,9 @@
 package com.mikhail_ryumkin_r.my_gps_assistant
 
 import android.content.Context
+import com.mikhail_ryumkin_r.my_gps_assistant.db.PointSaveResult.DUPLICATE
+import com.mikhail_ryumkin_r.my_gps_assistant.db.PointSaveResult.SAVED
+import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
 import android.content.ContextWrapper
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
@@ -23,6 +26,47 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class WarningRoutePersistenceTest {
+    @Test
+    fun blocksRepeatedPointsPerCategoryDirectionAndSection() = runBlocking {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = SQLiteDatabase.create(null)
+        val fields = MyDbManagerCustomField(target)
+        val brakes = MyDbManagerBrake(target)
+        val pantographs = MyDbManagerPantograph(target)
+        try {
+            com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbHelper(target).onCreate(database)
+            fields.db = database
+            brakes.db = database
+            pantographs.db = database
+            val route = WarningRouteBinding(7, 0)
+            for (binding in listOf(null, route)) {
+                val km = if (binding == null) 10 else 11
+                assertEquals(SAVED, fields.insertToDbCustomFieldChet(km, 5, "Переезд", binding))
+                assertEquals(DUPLICATE, fields.insertToDbCustomFieldChet(km, 5, "Нейтральная вставка", binding))
+                assertEquals(SAVED, fields.insertToDbCustomFieldNechet(km, 5, "Переезд", binding))
+                assertEquals(DUPLICATE, fields.insertToDbCustomFieldNechet(km, 5, "Нейтральная вставка", binding))
+                assertEquals(SAVED, brakes.insertToDbBrakeChet(km, 5, "Проба тормозов", binding))
+                assertEquals(DUPLICATE, brakes.insertToDbBrakeChet(km, 5, "Оживление тормозов", binding))
+                assertEquals(SAVED, brakes.insertToDbBrakeNechet(km, 5, "Проба тормозов", binding))
+                assertEquals(DUPLICATE, brakes.insertToDbBrakeNechet(km, 5, "Оживление тормозов", binding))
+                assertEquals(SAVED, pantographs.insertToDbPantographChet(km, 5, binding))
+                assertEquals(DUPLICATE, pantographs.insertToDbPantographChet(km, 5, binding))
+                assertEquals(SAVED, pantographs.insertToDbPantographNechet(km, 5, binding))
+                assertEquals(DUPLICATE, pantographs.insertToDbPantographNechet(km, 5, binding))
+            }
+            val id = fields.readDbDataCustomFieldChet().single { it.warningRoute == route }.idChetCustom
+            assertEquals(SAVED, fields.updateDbDataCustomFieldChet(11, 5, "Нейтральная вставка", id, route))
+            assertEquals(SAVED, fields.insertToDbCustomFieldChet(11, 6, "Переезд", route))
+            assertEquals(DUPLICATE, fields.updateDbDataCustomFieldChet(11, 6, "Нейтральная вставка", id, route))
+            assertEquals(5, fields.readDbDataCustomFieldChet().single { it.idChetCustom == id }.picketStartChetCustom)
+            assertEquals(SAVED, fields.insertToDbCustomFieldChet(11, 5, "Переезд", WarningRouteBinding(7, 1)))
+            assertEquals(SAVED, fields.insertToDbCustomFieldChet(11, 5, "Переезд", WarningRouteBinding(8, 0)))
+            assertEquals(DUPLICATE, pantographs.insertToDbPantographChet(10, 5, route))
+        } finally {
+            database.close()
+        }
+    }
+
     @Test
     fun nativeDatabaseUpgradePreservesOldWarningsAndSeparatesRepeatedPickets() = runBlocking {
         val target = InstrumentationRegistry.getInstrumentation().targetContext

@@ -502,10 +502,12 @@ class MyLocationService : LifecycleService() {
                 ),
             )
         }
+        val distances = warningDistances
         return try {
             withContext(Dispatchers.IO) {
                 indexed.matchPosition(
                     location.latitude, location.longitude, distanceTo, oddDirection, trainLengthMeters,
+                    warningDistances = distances,
                 )
             }
         } catch (e: IOException) {
@@ -1226,7 +1228,6 @@ class MyLocationService : LifecycleService() {
                             SharedPref.setValueDeletePkStart(baseContext, 0)
                             SharedPref.setValueDeleteKmFinish(baseContext, 0)
                             SharedPref.setValueDeletePkFinish(baseContext, 0)
-                            Log.d("MyLog", "mySpeed => ${dataListArray[0].speed}")
                         }
 //                        Log.d("MyLog16", "mySpeed16 => $mySpeed")
                         Log.d("MyLog33", "myOgranichenieList => $myOgranichenieList")
@@ -2086,7 +2087,6 @@ class MyLocationService : LifecycleService() {
                             SharedPref.setValueDeletePkStart(baseContext, 0)
                             SharedPref.setValueDeleteKmFinish(baseContext, 0)
                             SharedPref.setValueDeletePkFinish(baseContext, 0)
-                            Log.d("MyLog98", "mySpeed => ${dataListArray[0].speed}")
                         }
                         Log.d("MyLog33", "myOgranichenieList => $myOgranichenieList")
                         Log.d("MyLog33", "myPrev400List => $myPrev400List")

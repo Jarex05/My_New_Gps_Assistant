@@ -1,6 +1,8 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.db.customField
 
 import android.annotation.SuppressLint
+import com.mikhail_ryumkin_r.my_gps_assistant.db.PointSaveResult
+import com.mikhail_ryumkin_r.my_gps_assistant.db.savePointWarning
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -24,14 +26,18 @@ class MyDbManagerCustomField(context: Context) {
 
     // Функции для сохранения произвольных полей чётных поездов
 
-    fun insertToDbCustomFieldChet(startCustomFieldChet: Int, picketStartCustomFieldChet: Int, customField: String, warningRoute: WarningRouteBinding? = null) {
+    internal fun insertToDbCustomFieldChet(startCustomFieldChet: Int, picketStartCustomFieldChet: Int, customField: String, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_CUSTOM_FIELD_CHET, startCustomFieldChet)
             put(MyDbNameClass.COLUMN_PICKET_START_CUSTOM_FIELD_CHET, picketStartCustomFieldChet)
             put(MyDbNameClass.COLUMN_CUSTOM_FIELD_CHET, customField)
         }
-        db?.insert(MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_CHET, null, values)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_CHET,
+            MyDbNameClass.COLUMN_START_CUSTOM_FIELD_CHET, MyDbNameClass.COLUMN_PICKET_START_CUSTOM_FIELD_CHET,
+            values,
+        )
     }
 
     @SuppressLint("Range")
@@ -58,15 +64,18 @@ class MyDbManagerCustomField(context: Context) {
         return@withContext dataListCustomFieldChet
     }
 
-    fun updateDbDataCustomFieldChet(startCustomFieldChet: Int, picketStartCustomFieldChet: Int, customField: String, idCustomFieldChet: Int, warningRoute: WarningRouteBinding? = null) {
-        val selection = BaseColumns._ID + "=$idCustomFieldChet"
+    internal fun updateDbDataCustomFieldChet(startCustomFieldChet: Int, picketStartCustomFieldChet: Int, customField: String, idCustomFieldChet: Int, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_CUSTOM_FIELD_CHET, startCustomFieldChet)
             put(MyDbNameClass.COLUMN_PICKET_START_CUSTOM_FIELD_CHET, picketStartCustomFieldChet)
             put(MyDbNameClass.COLUMN_CUSTOM_FIELD_CHET, customField)
         }
-        db?.update(MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_CHET, values, selection, null)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_CHET,
+            MyDbNameClass.COLUMN_START_CUSTOM_FIELD_CHET, MyDbNameClass.COLUMN_PICKET_START_CUSTOM_FIELD_CHET,
+            values, idCustomFieldChet,
+        )
     }
 
     fun deleteDbDataCustomFieldChet(idCustomFieldChet: Int){
@@ -78,14 +87,18 @@ class MyDbManagerCustomField(context: Context) {
 
     // Функции для сохранения произвольных полей нечётных поездов
 
-    fun insertToDbCustomFieldNechet(startCustomFieldNechet: Int, picketStartCustomFieldNechet: Int, customField: String, warningRoute: WarningRouteBinding? = null) {
+    internal fun insertToDbCustomFieldNechet(startCustomFieldNechet: Int, picketStartCustomFieldNechet: Int, customField: String, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_CUSTOM_FIELD_NECHET, startCustomFieldNechet)
             put(MyDbNameClass.COLUMN_PICKET_START_CUSTOM_FIELD_NECHET, picketStartCustomFieldNechet)
             put(MyDbNameClass.COLUMN_CUSTOM_FIELD_NECHET, customField)
         }
-        db?.insert(MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_NECHET, null, values)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_NECHET,
+            MyDbNameClass.COLUMN_START_CUSTOM_FIELD_NECHET, MyDbNameClass.COLUMN_PICKET_START_CUSTOM_FIELD_NECHET,
+            values,
+        )
     }
 
     @SuppressLint("Range")
@@ -112,15 +125,18 @@ class MyDbManagerCustomField(context: Context) {
         return@withContext dataListCustomFieldNechet
     }
 
-    fun updateDbDataCustomFieldNechet(startCustomFieldNechet: Int, picketStartCustomFieldNechet: Int, customField: String, idCustomFieldNechet: Int, warningRoute: WarningRouteBinding? = null) {
-        val selection = BaseColumns._ID + "=$idCustomFieldNechet"
+    internal fun updateDbDataCustomFieldNechet(startCustomFieldNechet: Int, picketStartCustomFieldNechet: Int, customField: String, idCustomFieldNechet: Int, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_CUSTOM_FIELD_NECHET, startCustomFieldNechet)
             put(MyDbNameClass.COLUMN_PICKET_START_CUSTOM_FIELD_NECHET, picketStartCustomFieldNechet)
             put(MyDbNameClass.COLUMN_CUSTOM_FIELD_NECHET, customField)
         }
-        db?.update(MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_NECHET, values, selection, null)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_NECHET,
+            MyDbNameClass.COLUMN_START_CUSTOM_FIELD_NECHET, MyDbNameClass.COLUMN_PICKET_START_CUSTOM_FIELD_NECHET,
+            values, idCustomFieldNechet,
+        )
     }
 
     fun deleteDbDataCustomFieldNechet(idCustomFieldNechet: Int){

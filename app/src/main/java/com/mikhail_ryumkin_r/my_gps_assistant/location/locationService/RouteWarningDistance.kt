@@ -7,7 +7,7 @@ import kotlin.math.abs
 internal enum class RouteWarningProfile(private vararg val sectionNames: String) {
     PETERSBURG,
     KRASNOKAMENSK("Харанор — Урулюнгуй", "Урулюнгуй — Краснокаменск"),
-    NERYUNGRI,
+    NERYUNGRI("Сковородино — Горелый", "Горелый — Нерюнгри"),
     BORZYA_KRASNOKAMENSK("Борзя — Харанор", "Харанор — Урулюнгуй", "Урулюнгуй — Краснокаменск"),
     BORZYA_PRIARGUNSK("Борзя — Харанор", "Харанор — Приаргунск");
 

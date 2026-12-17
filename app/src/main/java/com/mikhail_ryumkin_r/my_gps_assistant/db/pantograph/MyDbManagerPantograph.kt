@@ -1,6 +1,8 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph
 
 import android.annotation.SuppressLint
+import com.mikhail_ryumkin_r.my_gps_assistant.db.PointSaveResult
+import com.mikhail_ryumkin_r.my_gps_assistant.db.savePointWarning
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -24,13 +26,17 @@ class MyDbManagerPantograph(context: Context) {
 
     // Функции для опускания токоприемников четных поездов
 
-    fun insertToDbPantographChet(startPantographChet: Int, picketStartPantographChet: Int, warningRoute: WarningRouteBinding? = null) {
+    internal fun insertToDbPantographChet(startPantographChet: Int, picketStartPantographChet: Int, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_PANTOGRAPH_CHET, startPantographChet)
             put(MyDbNameClass.COLUMN_PICKET_START_PANTOGRAPH_CHET, picketStartPantographChet)
         }
-        db?.insert(MyDbNameClass.TABLE_NAME_PANTOGRAPH_CHET, null, values)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_PANTOGRAPH_CHET,
+            MyDbNameClass.COLUMN_START_PANTOGRAPH_CHET, MyDbNameClass.COLUMN_PICKET_START_PANTOGRAPH_CHET,
+            values,
+        )
     }
 
     @SuppressLint("Range")
@@ -57,14 +63,17 @@ class MyDbManagerPantograph(context: Context) {
         return@withContext dataListPantographChet
     }
 
-    fun updateDbDataPantographChet(startPantographChet: Int, picketStartPantographChet: Int, idPantographChet: Int, warningRoute: WarningRouteBinding? = null) {
-        val selection = BaseColumns._ID + "=$idPantographChet"
+    internal fun updateDbDataPantographChet(startPantographChet: Int, picketStartPantographChet: Int, idPantographChet: Int, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_PANTOGRAPH_CHET, startPantographChet)
             put(MyDbNameClass.COLUMN_PICKET_START_PANTOGRAPH_CHET, picketStartPantographChet)
         }
-        db?.update(MyDbNameClass.TABLE_NAME_PANTOGRAPH_CHET, values, selection, null)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_PANTOGRAPH_CHET,
+            MyDbNameClass.COLUMN_START_PANTOGRAPH_CHET, MyDbNameClass.COLUMN_PICKET_START_PANTOGRAPH_CHET,
+            values, idPantographChet,
+        )
     }
 
     fun deleteDbDataPantographChet(idPantographChet: Int){
@@ -76,13 +85,17 @@ class MyDbManagerPantograph(context: Context) {
 
     // Функции для опускания токоприемников нечетных поездов
 
-    fun insertToDbPantographNechet(startPantographNechet: Int, picketStartPantographNechet: Int, warningRoute: WarningRouteBinding? = null) {
+    internal fun insertToDbPantographNechet(startPantographNechet: Int, picketStartPantographNechet: Int, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_PANTOGRAPH_NECHET, startPantographNechet)
             put(MyDbNameClass.COLUMN_PICKET_START_PANTOGRAPH_NECHET, picketStartPantographNechet)
         }
-        db?.insert(MyDbNameClass.TABLE_NAME_PANTOGRAPH_NECHET, null, values)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_PANTOGRAPH_NECHET,
+            MyDbNameClass.COLUMN_START_PANTOGRAPH_NECHET, MyDbNameClass.COLUMN_PICKET_START_PANTOGRAPH_NECHET,
+            values,
+        )
     }
 
     @SuppressLint("Range")
@@ -109,14 +122,17 @@ class MyDbManagerPantograph(context: Context) {
         return@withContext dataListPantographNechet
     }
 
-    fun updateDbDataPantographNechet(startPantographNechet: Int, picketStartPantographNechet: Int, idPantographNechet: Int, warningRoute: WarningRouteBinding? = null) {
-        val selection = BaseColumns._ID + "=$idPantographNechet"
+    internal fun updateDbDataPantographNechet(startPantographNechet: Int, picketStartPantographNechet: Int, idPantographNechet: Int, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_PANTOGRAPH_NECHET, startPantographNechet)
             put(MyDbNameClass.COLUMN_PICKET_START_PANTOGRAPH_NECHET, picketStartPantographNechet)
         }
-        db?.update(MyDbNameClass.TABLE_NAME_PANTOGRAPH_NECHET, values, selection, null)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_PANTOGRAPH_NECHET,
+            MyDbNameClass.COLUMN_START_PANTOGRAPH_NECHET, MyDbNameClass.COLUMN_PICKET_START_PANTOGRAPH_NECHET,
+            values, idPantographNechet,
+        )
     }
 
     fun deleteDbDataPantographNechet(idPantographNechet: Int){

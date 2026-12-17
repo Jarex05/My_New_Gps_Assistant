@@ -120,7 +120,6 @@
             android:ems="10"
             android:hint="@string/fragment_add_speed_limitations_nechet"
             android:inputType="number"
-            android:maxLength="2"
             android:textColor="#000000"
             tools:ignore="Autofill,TextContrastCheck,TouchTargetSizeCheck"
             android:layout_weight="1" />

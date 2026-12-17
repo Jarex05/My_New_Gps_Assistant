@@ -1,6 +1,8 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.db.brake
 
 import android.annotation.SuppressLint
+import com.mikhail_ryumkin_r.my_gps_assistant.db.PointSaveResult
+import com.mikhail_ryumkin_r.my_gps_assistant.db.savePointWarning
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -24,14 +26,18 @@ class MyDbManagerBrake(context: Context) {
 
     // Функции для торможения четных поездов
 
-    fun insertToDbBrakeChet(startBrakeChet: Int, picketStartBrakeChet: Int, customField: String, warningRoute: WarningRouteBinding? = null) {
+    internal fun insertToDbBrakeChet(startBrakeChet: Int, picketStartBrakeChet: Int, customField: String, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_BRAKE_CHET, startBrakeChet)
             put(MyDbNameClass.COLUMN_PICKET_START_BRAKE_CHET, picketStartBrakeChet)
             put(MyDbNameClass.COLUMN_CUSTOM_BRAKE_CHET, customField)
         }
-        db?.insert(MyDbNameClass.TABLE_NAME_BRAKE_CHET, null, values)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_BRAKE_CHET,
+            MyDbNameClass.COLUMN_START_BRAKE_CHET, MyDbNameClass.COLUMN_PICKET_START_BRAKE_CHET,
+            values,
+        )
     }
 
     @SuppressLint("Range")
@@ -58,15 +64,18 @@ class MyDbManagerBrake(context: Context) {
         return@withContext dataListBrakeChet
     }
 
-    fun updateDbDataBrakeChet(startBrakeChet: Int, picketStartBrakeChet: Int, customFieldUpdate: String, idBrakeChet: Int, warningRoute: WarningRouteBinding? = null) {
-        val selection = BaseColumns._ID + "=$idBrakeChet"
+    internal fun updateDbDataBrakeChet(startBrakeChet: Int, picketStartBrakeChet: Int, customFieldUpdate: String, idBrakeChet: Int, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_BRAKE_CHET, startBrakeChet)
             put(MyDbNameClass.COLUMN_PICKET_START_BRAKE_CHET, picketStartBrakeChet)
             put(MyDbNameClass.COLUMN_CUSTOM_BRAKE_CHET, customFieldUpdate)
         }
-        db?.update(MyDbNameClass.TABLE_NAME_BRAKE_CHET, values, selection, null)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_BRAKE_CHET,
+            MyDbNameClass.COLUMN_START_BRAKE_CHET, MyDbNameClass.COLUMN_PICKET_START_BRAKE_CHET,
+            values, idBrakeChet,
+        )
     }
 
     fun deleteDbDataBrakeChet(idBrakeChet: Int){
@@ -78,14 +87,18 @@ class MyDbManagerBrake(context: Context) {
 
     // Функции для торможения нечетных поездов
 
-    fun insertToDbBrakeNechet(startBrakeNechet: Int, picketStartBrakeNechet: Int, customField: String, warningRoute: WarningRouteBinding? = null) {
+    internal fun insertToDbBrakeNechet(startBrakeNechet: Int, picketStartBrakeNechet: Int, customField: String, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_BRAKE_NECHET, startBrakeNechet)
             put(MyDbNameClass.COLUMN_PICKET_START_BRAKE_NECHET, picketStartBrakeNechet)
             put(MyDbNameClass.COLUMN_CUSTOM_BRAKE_NECHET, customField)
         }
-        db?.insert(MyDbNameClass.TABLE_NAME_BRAKE_NECHET, null, values)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_BRAKE_NECHET,
+            MyDbNameClass.COLUMN_START_BRAKE_NECHET, MyDbNameClass.COLUMN_PICKET_START_BRAKE_NECHET,
+            values,
+        )
     }
 
     @SuppressLint("Range")
@@ -112,15 +125,18 @@ class MyDbManagerBrake(context: Context) {
         return@withContext dataListBrakeNechet
     }
 
-    fun updateDbDataBrakeNechet(startBrakeNechet: Int, picketStartBrakeNechet: Int, customFieldUpdate: String, idBrakeNechet: Int, warningRoute: WarningRouteBinding? = null) {
-        val selection = BaseColumns._ID + "=$idBrakeNechet"
+    internal fun updateDbDataBrakeNechet(startBrakeNechet: Int, picketStartBrakeNechet: Int, customFieldUpdate: String, idBrakeNechet: Int, warningRoute: WarningRouteBinding? = null): PointSaveResult {
         val values = ContentValues().apply {
             putWarningRoute(warningRoute)
             put(MyDbNameClass.COLUMN_START_BRAKE_NECHET, startBrakeNechet)
             put(MyDbNameClass.COLUMN_PICKET_START_BRAKE_NECHET, picketStartBrakeNechet)
             put(MyDbNameClass.COLUMN_CUSTOM_BRAKE_NECHET, customFieldUpdate)
         }
-        db?.update(MyDbNameClass.TABLE_NAME_BRAKE_NECHET, values, selection, null)
+        return db.savePointWarning(
+            MyDbNameClass.TABLE_NAME_BRAKE_NECHET,
+            MyDbNameClass.COLUMN_START_BRAKE_NECHET, MyDbNameClass.COLUMN_PICKET_START_BRAKE_NECHET,
+            values, idBrakeNechet,
+        )
     }
 
     fun deleteDbDataBrakeNechet(idBrakeNechet: Int){

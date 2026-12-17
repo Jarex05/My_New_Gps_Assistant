@@ -242,7 +242,7 @@ class MyDbManagerLimitations(context: Context) {
         if (points.isEmpty()) return 0
         val table = pantographTable(direction)
         val existing = query(
-            table.name, arrayOf(table.kilometer, table.picket), "$WARNING_ROUTE_ID IS NULL", null, null, null, null,
+            table.name, arrayOf(table.kilometer, table.picket), null, null, null, null, null,
         ).use { cursor ->
             mutableSetOf<Du61Point>().apply {
                 while (cursor.moveToNext()) add(Du61Point(cursor.getInt(0), cursor.getInt(1)))

@@ -15,19 +15,14 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateCustomFieldChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
-import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.customField.add.AddCustomFieldFragmentChet.ListKmAndPk
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
-import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
-import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.savePointFromEditor
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
-import androidx.lifecycle.lifecycleScope
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 class UpdateCustomFieldFragmentChet : Fragment() {
     private lateinit var binding: FragmentUpdateCustomFieldChetBinding
-    private val listKmPk = ArrayList<ListKmAndPk>()
     private val args by navArgs<UpdateCustomFieldFragmentChetArgs>()
     private lateinit var myDbManagerCustomField: MyDbManagerCustomField
     private lateinit var spinner: Spinner
@@ -92,20 +87,6 @@ class UpdateCustomFieldFragmentChet : Fragment() {
         init(view)
         myDbManagerCustomField.openDb()
         closeAfterViewJobs(myDbManagerCustomField::closeDb)
-        listKmPk.clear()
-        viewLifecycleOwner.lifecycleScope.launch {
-            for (a in myDbManagerCustomField.readDbDataCustomFieldChet()) {
-                listKmPk.add(ListKmAndPk(a.startChetCustom, a.picketStartChetCustom, a.fieldChetCustom))
-            }
-        }
-    }
-
-    data class ListKmAndPk(val km: Int,
-                           val pk: Int,
-                           val field: String){
-        override fun toString(): String {
-            return super.toString()
-        }
     }
 
     private fun init(v: View) {
@@ -117,58 +98,13 @@ class UpdateCustomFieldFragmentChet : Fragment() {
         val startPk = (binding.edUpdatePkStartCustomFieldChet.text.ifEmpty{ 0 }.toString()).toInt()
         val customField = textSpinner
 
-        if (saveOnMeasuredRoute(
-                WarningAddress(startKm, startPk),
-                oddDirection = false,
-                previous = args.itemCustomFieldChet.warningRoute,
-            ) { route ->
-                myDbManagerCustomField.updateDbDataCustomFieldChet(startKm, startPk, customField, args.itemCustomFieldChet.idChetCustom, warningRoute = route)
-                findNavController().navigate(R.id.action_updateCustomFieldFragmentChet_to_listCustomFieldFragmentChet)
-                showToast("Сохранено")
-            }) return
-
-        if (startKm != 0 && startPk != 0){
-            if (startKm.toString() != "" && startPk.toString() != ""){
-                if (startPk.toString() == "1" || startPk.toString() == "2" || startPk.toString() == "3" || startPk.toString() == "4" || startPk.toString() == "5" || startPk.toString() == "6" || startPk.toString() == "7" || startPk.toString() == "8" || startPk.toString() == "9" || startPk.toString() == "10"){
-
-                    var list: MutableList<Triple<Int, Int, String>>
-                    var isSavedYes = false
-                    var isSavedNo = false
-
-                    for (a in listKmPk.indices) {
-                        list = mutableListOf(Triple(listKmPk[a].km, listKmPk[a].pk, listKmPk[a].field))
-
-                        val newListPairKmPk = Triple(startKm, startPk, customField)
-
-                        if (list.none { it == newListPairKmPk }) {
-                            list.add(newListPairKmPk)
-                            isSavedYes = true
-                        } else {
-                            isSavedNo = true
-                        }
-                    }
-
-                    if (!isSavedYes && !isSavedNo) {
-                        myDbManagerCustomField.updateDbDataCustomFieldChet(startKm, startPk, customField, args.itemCustomFieldChet.idChetCustom)
-                        findNavController().navigate(R.id.action_updateCustomFieldFragmentChet_to_listCustomFieldFragmentChet)
-                        showToast("Сохранено")
-                    } else if (!isSavedYes && isSavedNo) {
-                        showToast("Совпадение пикетов на одном километре")
-                    } else if (isSavedYes && !isSavedNo) {
-                        myDbManagerCustomField.updateDbDataCustomFieldChet(startKm, startPk, customField, args.itemCustomFieldChet.idChetCustom)
-                        findNavController().navigate(R.id.action_updateCustomFieldFragmentChet_to_listCustomFieldFragmentChet)
-                        showToast("Сохранено")
-                    } else if (isSavedYes && isSavedNo) {
-                        showToast("Совпадение пикетов на одном километре")
-                    }
-
-                }
-                else{
-                    showToast("Поле 'Пикет' должно содержать число не менее '1' и не более '10'")
-                }
-            }
-        } else {
-            showToast("Вы не ввели значения для сохранения!")
+        savePointFromEditor(
+            WarningAddress(startKm, startPk),
+            oddDirection = false,
+            destination = R.id.action_updateCustomFieldFragmentChet_to_listCustomFieldFragmentChet,
+            previous = args.itemCustomFieldChet.warningRoute,
+        ) { route ->
+            myDbManagerCustomField.updateDbDataCustomFieldChet(startKm, startPk, customField, args.itemCustomFieldChet.idChetCustom, warningRoute = route)
         }
     }
 

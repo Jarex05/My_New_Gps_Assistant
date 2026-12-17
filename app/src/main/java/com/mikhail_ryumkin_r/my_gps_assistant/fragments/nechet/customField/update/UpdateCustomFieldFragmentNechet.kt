@@ -15,21 +15,16 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateCustomFieldNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
-import com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.customField.add.AddCustomFieldFragmentNechet.ListKmAndPk
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
-import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
-import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.savePointFromEditor
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
-import androidx.lifecycle.lifecycleScope
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
-import kotlinx.coroutines.launch
 import kotlin.getValue
 import kotlin.text.ifEmpty
 import java.util.Locale
 
 class UpdateCustomFieldFragmentNechet : Fragment() {
     private lateinit var binding: FragmentUpdateCustomFieldNechetBinding
-    private val listKmPk = ArrayList<ListKmAndPk>()
     private val args by navArgs<UpdateCustomFieldFragmentNechetArgs>()
     private lateinit var myDbManagerCustomField: MyDbManagerCustomField
 
@@ -95,20 +90,6 @@ class UpdateCustomFieldFragmentNechet : Fragment() {
         init(view)
         myDbManagerCustomField.openDb()
         closeAfterViewJobs(myDbManagerCustomField::closeDb)
-        listKmPk.clear()
-        viewLifecycleOwner.lifecycleScope.launch {
-            for (a in myDbManagerCustomField.readDbDataCustomFieldNechet()) {
-                listKmPk.add(ListKmAndPk(a.startNechetCustom, a.picketStartNechetCustom, a.fieldNechetCustom))
-            }
-        }
-    }
-
-    data class ListKmAndPk(val km: Int,
-                           val pk: Int,
-                           val field: String){
-        override fun toString(): String {
-            return super.toString()
-        }
     }
 
     private fun init(v: View) {
@@ -120,58 +101,13 @@ class UpdateCustomFieldFragmentNechet : Fragment() {
         val startPk = (binding.edUpdatePkStartCustomFieldNechet.text.ifEmpty{ 0 }.toString()).toInt()
         val customField = textSpinner
 
-        if (saveOnMeasuredRoute(
-                WarningAddress(startKm, startPk),
-                oddDirection = true,
-                previous = args.itemCustomFieldNechet.warningRoute,
-            ) { route ->
-                myDbManagerCustomField.updateDbDataCustomFieldNechet(startKm, startPk, customField, args.itemCustomFieldNechet.idNechetCustom, warningRoute = route)
-                findNavController().navigate(R.id.action_updateCustomFieldFragmentNechet_to_listCustomFieldFragmentNechet)
-                showToast("Сохранено")
-            }) return
-
-        if (startKm != 0 && startPk != 0){
-            if (startKm.toString() != "" && startPk.toString() != ""){
-                if (startPk.toString() == "1" || startPk.toString() == "2" || startPk.toString() == "3" || startPk.toString() == "4" || startPk.toString() == "5" || startPk.toString() == "6" || startPk.toString() == "7" || startPk.toString() == "8" || startPk.toString() == "9" || startPk.toString() == "10"){
-
-                    var list: MutableList<Triple<Int, Int, String>>
-                    var isSavedYes = false
-                    var isSavedNo = false
-
-                    for (a in listKmPk.indices) {
-                        list = mutableListOf(Triple(listKmPk[a].km, listKmPk[a].pk, listKmPk[a].field))
-
-                        val newListPairKmPk = Triple(startKm, startPk, customField)
-
-                        if (list.none { it == newListPairKmPk }) {
-                            list.add(newListPairKmPk)
-                            isSavedYes = true
-                        } else {
-                            isSavedNo = true
-                        }
-                    }
-
-                    if (!isSavedYes && !isSavedNo) {
-                        myDbManagerCustomField.updateDbDataCustomFieldNechet(startKm, startPk, customField, args.itemCustomFieldNechet.idNechetCustom)
-                        findNavController().navigate(R.id.action_updateCustomFieldFragmentNechet_to_listCustomFieldFragmentNechet)
-                        showToast("Сохранено")
-                    } else if (!isSavedYes && isSavedNo) {
-                        showToast("Совпадение пикетов на одном километре")
-                    } else if (isSavedYes && !isSavedNo) {
-                        myDbManagerCustomField.updateDbDataCustomFieldNechet(startKm, startPk, customField, args.itemCustomFieldNechet.idNechetCustom)
-                        findNavController().navigate(R.id.action_updateCustomFieldFragmentNechet_to_listCustomFieldFragmentNechet)
-                        showToast("Сохранено")
-                    } else if (isSavedYes && isSavedNo) {
-                        showToast("Совпадение пикетов на одном километре")
-                    }
-
-                }
-                else{
-                    showToast("Поле 'Пикет' должно содержать число не менее '1' и не более '10'")
-                }
-            }
-        } else {
-            showToast("Вы не ввели значения для сохранения!")
+        savePointFromEditor(
+            WarningAddress(startKm, startPk),
+            oddDirection = true,
+            destination = R.id.action_updateCustomFieldFragmentNechet_to_listCustomFieldFragmentNechet,
+            previous = args.itemCustomFieldNechet.warningRoute,
+        ) { route ->
+            myDbManagerCustomField.updateDbDataCustomFieldNechet(startKm, startPk, customField, args.itemCustomFieldNechet.idNechetCustom, warningRoute = route)
         }
     }
 

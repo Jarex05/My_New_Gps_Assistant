@@ -18,7 +18,6 @@ import androidx.lifecycle.lifecycleScope
 import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentDu61ImportBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemDu61PresetBinding
-import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbNameClass
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Direction
 import com.mikhail_ryumkin_r.my_gps_assistant.du61.Du61Parser
@@ -258,17 +257,14 @@ class Du61ImportFragment : Fragment() {
                 R.string.du61_preview_row, limit.start.km, limit.start.picket,
                 limit.end.km, limit.end.picket, limit.speed, match.source.page, match.source.place
             )
-            // # Кодекс: отмечаем графу сигнала и наличие озвучивания для импортируемой скорости.
             if (match.speedFromSignalColumn) {
-                val label = if (limit.speed in MyDbNameClass.ANNOUNCED_LIMITATION_SPEEDS)
-                    R.string.du61_speed_from_signal_column else R.string.du61_signal_speed_without_audio
-                item + "\n" + getString(label)
+                item + "\n" + getString(R.string.du61_speed_from_signal_column)
             } else item
         } + selection.pantographs.map { match ->
             getString(R.string.du61_preview_pantograph, match.point.km, match.point.picket, match.source.page)
         }
         dialog = AlertDialog.Builder(requireContext())
-            .setTitle(R.string.du61_preview)
+            .setTitle(if (selection.unsupportedSpeeds > 0) status else getString(R.string.du61_preview))
             .setItems(items.toTypedArray(), null)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.du61_add) { _, _ ->

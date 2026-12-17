@@ -2,9 +2,14 @@ package com.mikhail_ryumkin_r.my_gps_assistant
 
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFilePoint
+import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFileFormat
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.routeGeometryDistance
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.trainRouteDisplay
+import java.io.File
 import java.io.StringReader
+import java.util.zip.GZIPInputStream
+import kotlin.math.cos
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -73,6 +78,42 @@ class TrainRouteGeometryTest {
         assertEquals(900f, nearest.distance, 0f)
         assertEquals(700.0, nearest.train.points[1].distance, 0.0)
         assertEquals(150.0, lengthOf(nearest.train.points), 0.1)
+    }
+
+    @Test
+    fun borzyaCursorAndTailKeepDirectionAcrossEveryReset() {
+        for (name in listOf("Борзя-Краснокаменск", "Борзя-Приаргунск")) {
+            val relative = "src/main/assets/route_catalog/$name.routepack"
+            val file = File(relative).takeIf { it.isFile } ?: File("app/$relative")
+            val raw = GZIPInputStream(file.inputStream()).bufferedReader().use { it.readText() }
+            val track = LongTrack.import(folder.root, StringReader(raw)) {}
+            val indexed = LongTrack.read(checkNotNull(LongTrack.fileFor(folder.root, track.geoPoints)))
+            val distances = indexed.warningDistances {}
+            val points = raw.substringAfterLast('#').splitToSequence('/').filter { it.isNotBlank() }
+                .map(TrackFileFormat::parsePoint).toList()
+            val resets = (1..points.lastIndex).filter { points[it].distance < points[it - 1].distance }
+            assertEquals(if (name == "Борзя-Краснокаменск") 2 else 1, resets.size)
+            for (reset in resets) for (index in listOf(reset - 250, reset, reset + 250)) {
+                val gps = points[index]
+                for (odd in listOf(false, true)) {
+                    val match = indexed.matchPosition(gps.latitude, gps.longitude, { lat, lon ->
+                        routeGeometryDistance(gps, TrackFilePoint(lat, lon, 0.0)).toFloat()
+                    }, odd, 71 * 14f, warningDistances = distances)!!
+                    val label = "$name index=$index odd=$odd"
+                    assertEquals(label, gps.distance, match.distance.toDouble(), 0.0)
+                    val line = match.train.points
+                    assertEquals(label, 994.0, lengthOf(line), 0.1)
+                    val step = if (odd) -1 else 1
+                    assertTrue(label, points[index - step * 100] in line)
+                    assertTrue(label, points[index + step * 100] !in line)
+                    val ahead = points[index + step * 10]
+                    val bearing = Math.toRadians(match.train.forwardBearing!!.toDouble())
+                    val east = (ahead.longitude - gps.longitude) * cos(Math.toRadians(gps.latitude))
+                    val north = ahead.latitude - gps.latitude
+                    assertTrue(label, east * sin(bearing) + north * cos(bearing) > 0)
+                }
+            }
+        }
     }
 
     private fun lengthOf(points: List<TrackFilePoint>) =

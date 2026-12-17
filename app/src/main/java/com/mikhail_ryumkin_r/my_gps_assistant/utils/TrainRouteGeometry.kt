@@ -19,10 +19,12 @@ internal fun trainRouteDisplay(
     longitude: Double,
     oddDirection: Boolean,
     lengthMeters: Float,
+    reverseInFile: Boolean? = null,
 ): TrainRouteDisplay {
     if (pointCount < 2) return TrainRouteDisplay(emptyList(), null)
-    val increasing = pointAt(0).distance <= pointAt(pointCount - 1).distance
-    val stepBehind = if (oddDirection == increasing) 1 else -1
+    // После обнуления километража сравнение концов маршрута может развернуть состав.
+    val reverse = reverseInFile ?: (oddDirection == (pointAt(0).distance <= pointAt(pointCount - 1).distance))
+    val stepBehind = if (reverse) 1 else -1
     val longitudeScale = cos(Math.toRadians(latitude))
     val candidates = (maxOf(nearestIndex - 1, 0)..minOf(nearestIndex, pointCount - 2)).map { index ->
         val first = pointAt(index)

@@ -14,6 +14,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateLimitati
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.readLimitationSpeed
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
 import kotlin.getValue
@@ -87,10 +88,10 @@ class UpdateLimitationsFragmentChet : Fragment() {
         val startPk = (binding.edUpdatePkStartLimitationsChet.text.ifEmpty{ 0 }.toString()).toInt()
         val finishKm = (binding.edUpdateFinishLimitationsChet.text.ifEmpty{ 0 }.toString()).toInt()
         val finishPk = (binding.edUpdatePkFinishLimitationsChet.text.ifEmpty{ 0 }.toString()).toInt()
-        val speed = (binding.edUpdateSpeedLimitationsChet.text.ifEmpty{ 0 }.toString()).toInt()
+        val speed = binding.edUpdateSpeedLimitationsChet.readLimitationSpeed() ?: return
         val switch = (binding.editLimitationChetUpdateSwitch.text.ifEmpty{ 0 }.toString()).toInt()
 
-        if (speed != 0 && saveOnMeasuredRoute(
+        if (saveOnMeasuredRoute(
                 WarningAddress(startKm, startPk),
                 oddDirection = false,
                 finish = WarningAddress(finishKm, finishPk),
@@ -102,8 +103,8 @@ class UpdateLimitationsFragmentChet : Fragment() {
                 showToast("Сохранено!")
             }) return
 
-        if (startKm != 0 && startPk != 0 && finishKm != 0 && finishPk != 0 && speed != 0){
-            if (startKm.toString() != "" && startPk.toString() != "" && finishKm.toString() != "" && finishPk.toString() != "" && speed.toString() != ""){
+        if (startKm != 0 && startPk != 0 && finishKm != 0 && finishPk != 0){
+            if (startKm.toString() != "" && startPk.toString() != "" && finishKm.toString() != "" && finishPk.toString() != ""){
                 if (startPk.toString() == "1" || startPk.toString() == "2" || startPk.toString() == "3" || startPk.toString() == "4" || startPk.toString() == "5" || startPk.toString() == "6" || startPk.toString() == "7" || startPk.toString() == "8" || startPk.toString() == "9" || startPk.toString() == "10"){
                     if (finishPk.toString() == "1" || finishPk.toString() == "2" || finishPk.toString() == "3" || finishPk.toString() == "4" || finishPk.toString() == "5" || finishPk.toString() == "6" || finishPk.toString() == "7" || finishPk.toString() == "8" || finishPk.toString() == "9" || finishPk.toString() == "10"){
                         if (startKm < finishKm){

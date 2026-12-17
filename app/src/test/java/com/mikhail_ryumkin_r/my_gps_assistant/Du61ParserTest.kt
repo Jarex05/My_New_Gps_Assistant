@@ -165,12 +165,40 @@ class Du61ParserTest {
         assertEquals(Du61Limit(Du61Point(6942, 7), Du61Point(6941, 10), 55), odd.matches.single().limit)
     }
 
-    // # Кодекс: числовая скорость из графы сигнала участвует в импорте даже без готового озвучивания.
+    @Test
+    fun rejectsUnsupportedSpeedsInBothColumnsAndDirections() {
+        val rows = listOf(
+            Du61Row(1, "6942ПК1 ПТ.1,2", "20", "27"),
+            Du61Row(1, "6942ПК2 ПТ.1,2", "27", "27"),
+            Du61Row(1, "6942ПК3 ПТ.1,2", "40", "20")
+        )
+        for (direction in Du61Direction.values()) {
+            val result = Du61Parser.select(rows, direction, 6942..6942, 15..75)
+            assertEquals(4, result.unsupportedSpeeds)
+            assertEquals(40, result.matches.single().limit.speed)
+        }
+    }
+
+    @Test
+    fun acceptsAllAnnouncedSpeedsInEitherColumnAndDirection() {
+        for (direction in Du61Direction.values()) {
+            for (speed in listOf(15, 25, 40, 50, 55, 60, 65, 70, 75)) {
+                val rows = listOf(
+                    Du61Row(1, "6942ПК1 ПТ.1,2", speed.toString(), ""),
+                    Du61Row(1, "6942ПК2 ПТ.1,2", "", speed.toString())
+                )
+                val result = Du61Parser.select(rows, direction, 6942..6942, 15..75)
+                assertEquals(0, result.unsupportedSpeeds)
+                assertEquals(listOf(speed, speed), result.matches.map { it.limit.speed })
+            }
+        }
+    }
+
     @Test
     fun keepsOneSignalWarningWhenBothColumnsHaveTheSameSpeed() {
-        val row = Du61Row(1, "6942ПК1 ПТ.2", "30", "30")
-        val selected = Du61Parser.select(listOf(row), Du61Direction.EVEN, 6942..6942, 30..30)
-        assertEquals(30, selected.matches.single().limit.speed)
+        val row = Du61Row(1, "6942ПК1 ПТ.2", "25", "25")
+        val selected = Du61Parser.select(listOf(row), Du61Direction.EVEN, 6942..6942, 25..25)
+        assertEquals(25, selected.matches.single().limit.speed)
         assertTrue(selected.matches.single().speedFromSignalColumn)
     }
 

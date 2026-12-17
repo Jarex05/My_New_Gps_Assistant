@@ -1,6 +1,7 @@
 package com.mikhail_ryumkin_r.my_gps_assistant
 
 import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.LiveMileageCorrections
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MeasuredPointWarning
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MeasuredRouteWarnings
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageMark
@@ -170,6 +171,42 @@ class RouteWarningDistanceTest {
         assertEquals(2, scheduler.update(
             route.atPoint(40679 + 124400), 20.0, 50.0, events.points, events.limits
         ).advances.single().id)
+    }
+
+    @Test
+    fun neryungriKeepsSavedAndLiveOffsetsOnTheirSideOfGorely() {
+        val profile = checkNotNull(RouteWarningProfile.forTitle("Сковородино — Нерюнгри"))
+        assertTrue(profile.mileageUsesSections)
+        val route = readCatalog("Сковородино-Нерюнги")
+        val ranges = route.mileageRanges()
+        assertEquals(listOf(7277240..7305700, 0..408300), ranges)
+        assertEquals(0, route.sectionAt(28460))
+        assertEquals(1, route.sectionAt(28461))
+        // Existing marks from before the split have no section.
+        val main = RouteMileageCorrections(listOf(MileageMark(7280000, 7279660)), ranges)
+        assertEquals(7276900.0, main.correctedMeters(7277240.0, 0), 0.001)
+        assertEquals(0.0, main.correctedMeters(0.0, 1), 0.001)
+        val branch = RouteMileageCorrections(listOf(MileageMark(1000, 1050)), ranges)
+        assertEquals(7277240.0, branch.correctedMeters(7277240.0, 0), 0.001)
+        assertEquals(408350.0, branch.correctedMeters(408300.0, 1), 0.001)
+        val live = LiveMileageCorrections()
+        live.read(7277800.0, 0)
+        live.update(main, 7277800.0, 0)
+        assertEquals(7277290.0, live.read(7277460.0, 0), 0.001)
+        assertEquals(0.0, live.read(0.0, 1), 0.001)
+        assertEquals(7276900.0, live.read(7277240.0, 0), 0.001)
+        for (odd in listOf(false, true)) {
+            val reverse = route.reverseFor(odd)
+            for ((address, section, offsets) in listOf(
+                Triple(WarningAddress(7279, 1), 0, branch),
+                Triple(WarningAddress(1, 1), 1, main),
+            )) {
+                val original = route.resolve(address, section, reverse)!!
+                val actual = route.resolve(address, section, reverse, corrections = offsets,
+                    correctionsBySection = profile.mileageUsesSections)!!
+                assertEquals(original, actual, 0.001)
+            }
+        }
     }
 
     @Test

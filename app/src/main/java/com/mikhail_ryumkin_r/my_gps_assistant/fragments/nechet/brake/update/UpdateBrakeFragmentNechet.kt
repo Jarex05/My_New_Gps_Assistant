@@ -15,20 +15,15 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateBrakeNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
-import com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.brake.add.AddBrakeFragmentChet.ListKmAndPk
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
-import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
-import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.savePointFromEditor
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
-import androidx.lifecycle.lifecycleScope
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
-import kotlinx.coroutines.launch
 import kotlin.text.ifEmpty
 import java.util.Locale
 
 class UpdateBrakeFragmentNechet : Fragment() {
     private lateinit var binding: FragmentUpdateBrakeNechetBinding
-    private val listKmPk = ArrayList<ListKmAndPk>()
     private val args by navArgs<UpdateBrakeFragmentNechetArgs>()
     private lateinit var myDbManagerBrake: MyDbManagerBrake
 
@@ -97,20 +92,6 @@ class UpdateBrakeFragmentNechet : Fragment() {
         init(view)
         myDbManagerBrake.openDb()
         closeAfterViewJobs(myDbManagerBrake::closeDb)
-        listKmPk.clear()
-        viewLifecycleOwner.lifecycleScope.launch {
-            for (a in myDbManagerBrake.readDbDataBrakeNechet()) {
-                listKmPk.add(ListKmAndPk(a.startNechet, a.picketStartNechet, a.fieldNechetCustom))
-            }
-        }
-    }
-
-    data class ListKmAndPk(val km: Int,
-                           val pk: Int,
-                           val field: String){
-        override fun toString(): String {
-            return super.toString()
-        }
     }
 
     private fun init(v: View) {
@@ -122,58 +103,13 @@ class UpdateBrakeFragmentNechet : Fragment() {
         val startPk = (binding.edUpdatePkStartBrakeNechet.text.ifEmpty{ 0 }.toString()).toInt()
         val textSpinner = textSpinner
 
-        if (saveOnMeasuredRoute(
-                WarningAddress(startKm, startPk),
-                oddDirection = true,
-                previous = args.itemBrakeNechet.warningRoute,
-            ) { route ->
-                myDbManagerBrake.updateDbDataBrakeNechet(startKm, startPk, textSpinner, args.itemBrakeNechet.idNechet, warningRoute = route)
-                findNavController().navigate(R.id.action_updateBrakeFragmentNechet_to_listBrakeFragmentNechet)
-                showToast("Сохранено")
-            }) return
-
-        if (startKm != 0 && startPk != 0){
-            if (startKm.toString() != "" && startPk.toString() != ""){
-                if (startPk.toString() == "1" || startPk.toString() == "2" || startPk.toString() == "3" || startPk.toString() == "4" || startPk.toString() == "5" || startPk.toString() == "6" || startPk.toString() == "7" || startPk.toString() == "8" || startPk.toString() == "9" || startPk.toString() == "10"){
-
-                    var list: MutableList<Triple<Int, Int, String>>
-                    var isSavedYes = false
-                    var isSavedNo = false
-
-                    for (a in listKmPk.indices) {
-                        list = mutableListOf(Triple(listKmPk[a].km, listKmPk[a].pk, listKmPk[a].field))
-
-                        val newListPairKmPk = Triple(startKm, startPk, textSpinner)
-
-                        if (list.none { it == newListPairKmPk }) {
-                            list.add(newListPairKmPk)
-                            isSavedYes = true
-                        } else {
-                            isSavedNo = true
-                        }
-                    }
-
-                    if (!isSavedYes && !isSavedNo) {
-                        myDbManagerBrake.updateDbDataBrakeNechet(startKm, startPk, textSpinner, args.itemBrakeNechet.idNechet)
-                        findNavController().navigate(R.id.action_updateBrakeFragmentNechet_to_listBrakeFragmentNechet)
-                        showToast("Сохранено")
-                    } else if (!isSavedYes && isSavedNo) {
-                        showToast("Совпадение пикетов на одном километре")
-                    } else if (isSavedYes && !isSavedNo) {
-                        myDbManagerBrake.updateDbDataBrakeNechet(startKm, startPk, textSpinner, args.itemBrakeNechet.idNechet)
-                        findNavController().navigate(R.id.action_updateBrakeFragmentNechet_to_listBrakeFragmentNechet)
-                        showToast("Сохранено")
-                    } else if (isSavedYes && isSavedNo) {
-                        showToast("Совпадение пикетов на одном километре")
-                    }
-
-                }
-                else{
-                    showToast("Поле 'Пикет' должно содержать число не менее '1' и не более '10'")
-                }
-            }
-        } else {
-            showToast("Вы не ввели значения для сохранения!")
+        savePointFromEditor(
+            WarningAddress(startKm, startPk),
+            oddDirection = true,
+            destination = R.id.action_updateBrakeFragmentNechet_to_listBrakeFragmentNechet,
+            previous = args.itemBrakeNechet.warningRoute,
+        ) { route ->
+            myDbManagerBrake.updateDbDataBrakeNechet(startKm, startPk, textSpinner, args.itemBrakeNechet.idNechet, warningRoute = route)
         }
     }
 

@@ -162,16 +162,16 @@ internal object Du61Parser {
             if (start.km in kilometers && lowerPantograph.matches(normalize(row.conditions).trim())) {
                 pantographs.add(Du61Pantograph(start, row))
             }
-            if (regularSpeed != null && regularSpeed != signalSpeed && regularSpeed in speeds) {
-                if (regularSpeed in MyDbNameClass.ANNOUNCED_LIMITATION_SPEEDS) {
-                    matches.add(Du61Match(Du61Limit(start, end, regularSpeed), row, speedFromSignalColumn = false))
-                } else {
+            fun addSpeed(speed: Int?, fromSignal: Boolean) {
+                if (speed == null || speed !in speeds) return
+                if (speed !in MyDbNameClass.ANNOUNCED_LIMITATION_SPEEDS) {
                     unsupportedSpeeds++
+                    return
                 }
+                matches.add(Du61Match(Du61Limit(start, end, speed), row, speedFromSignalColumn = fromSignal))
             }
-            if (signalSpeed != null && signalSpeed in speeds) {
-                matches.add(Du61Match(Du61Limit(start, end, signalSpeed), row, speedFromSignalColumn = true))
-            }
+            if (regularSpeed != signalSpeed) addSpeed(regularSpeed, fromSignal = false)
+            addSpeed(signalSpeed, fromSignal = true)
         }
 
         val uniqueMatches = matches.distinctBy { it.limit }

@@ -32,6 +32,7 @@ internal class LongTrack private constructor(
         distanceTo: (Double, Double) -> Float,
         oddDirection: Boolean,
         trainLengthMeters: Float,
+        warningDistances: RouteWarningDistance? = null,
     ): RoutePosition? {
         // # Кодекс: Берём границы с запасом, чтобы искать точки в том же радиусе 2 км, что и у обычных маршрутов.
         val latitudeRadius = 0.02
@@ -76,7 +77,10 @@ internal class LongTrack private constructor(
             }
             return RoutePosition(
                 distance,
-                trainRouteDisplay(pointCount, pointAt, nearestIndex, latitude, longitude, oddDirection, trainLengthMeters),
+                trainRouteDisplay(
+                    pointCount, pointAt, nearestIndex, latitude, longitude, oddDirection, trainLengthMeters,
+                    reverseInFile = warningDistances?.reverseFor(oddDirection),
+                ),
                 nearestIndex,
             )
         }

@@ -13,17 +13,13 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentAddBrakeChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
-import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
-import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.savePointFromEditor
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
-import androidx.lifecycle.lifecycleScope
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
-import kotlinx.coroutines.launch
 
 class AddBrakeFragmentChet : Fragment() {
     private lateinit var myDbManagerBrake: MyDbManagerBrake
     private lateinit var binding: FragmentAddBrakeChetBinding
-    private val listKmPk = ArrayList<ListKmAndPk>()
     private lateinit var spinner: Spinner
     private var textSpinner = ""
 
@@ -67,19 +63,6 @@ class AddBrakeFragmentChet : Fragment() {
         init(view)
         myDbManagerBrake.openDb()
         closeAfterViewJobs(myDbManagerBrake::closeDb)
-        listKmPk.clear()
-        viewLifecycleOwner.lifecycleScope.launch {
-            for (a in myDbManagerBrake.readDbDataBrakeChet()) {
-                listKmPk.add(ListKmAndPk(a.startChet, a.picketStartChet))
-            }
-        }
-    }
-
-    data class ListKmAndPk(val km: Int,
-                             val pk: Int){
-        override fun toString(): String {
-            return super.toString()
-        }
     }
 
     private fun init(v: View) {
@@ -92,62 +75,14 @@ class AddBrakeFragmentChet : Fragment() {
         val startPk = (binding.edPkStartBrakeChet.text.ifEmpty{ 0 }.toString()).toInt()
         val textSpinner = textSpinner
 
-        if (saveOnMeasuredRoute(
-                WarningAddress(startKm, startPk),
-                oddDirection = false,
-            ) { route ->
-                myDbManagerBrake.insertToDbBrakeChet(startKm, startPk, textSpinner, warningRoute = route)
-                findNavController().navigate(R.id.action_addBrakeFragmentChet_to_listBrakeFragmentChet)
-                showToast("Сохранено")
-            }) return
-
-        if (startKm != 0 && startPk != 0){
-            if (startKm.toString() != "" && startPk.toString() != ""){
-                if (startKm.toString() != "" && startPk.toString() != "" && startPk.toString() == "1" || startPk.toString() == "2" || startPk.toString() == "3" || startPk.toString() == "4" || startPk.toString() == "5" || startPk.toString() == "6" || startPk.toString() == "7" || startPk.toString() == "8" || startPk.toString() == "9" || startPk.toString() == "10"){
-
-                    var list: MutableList<Pair<Int, Int>>
-                    var isSavedYes = false
-                    var isSavedNo = false
-
-                    for (a in listKmPk.indices) {
-                        list = mutableListOf(Pair(listKmPk[a].km, listKmPk[a].pk))
-
-                        val newListPairKmPk = Pair(startKm, startPk)
-
-                        if (list.none { it == newListPairKmPk }) {
-                            list.add(newListPairKmPk)
-                            isSavedYes = true
-                        } else {
-                            isSavedNo = true
-                        }
-                    }
-
-                    if (!isSavedYes && !isSavedNo) {
-                        myDbManagerBrake.insertToDbBrakeChet(startKm, startPk, textSpinner)
-                        findNavController().navigate(R.id.action_addBrakeFragmentChet_to_listBrakeFragmentChet)
-                        showToast("Сохранено")
-                    } else if (!isSavedYes && isSavedNo) {
-                        showToast("Совпадение пикетов на одном километре")
-                    } else if (isSavedYes && !isSavedNo) {
-                        myDbManagerBrake.insertToDbBrakeChet(startKm, startPk, textSpinner)
-                        findNavController().navigate(R.id.action_addBrakeFragmentChet_to_listBrakeFragmentChet)
-                        showToast("Сохранено")
-                    } else if (isSavedYes && isSavedNo) {
-                        showToast("Совпадение пикетов на одном километре")
-                    }
-
-                }
-                else{
-                    showToast("Поле 'Пикет' должно содержать число не менее '1' и не более '10'")
-                }
-            }
-        } else {
-            showToast("Вы не ввели значения для сохранения!")
+        savePointFromEditor(
+            WarningAddress(startKm, startPk),
+            oddDirection = false,
+            destination = R.id.action_addBrakeFragmentChet_to_listBrakeFragmentChet,
+        ) { route ->
+            myDbManagerBrake.insertToDbBrakeChet(startKm, startPk, textSpinner, warningRoute = route)
         }
     }
-
-//    myDbManagerBrake.insertToDbBrakeChet(startKm, startPk, textSpinner)
-//    findNavController().navigate(R.id.action_addBrakeFragmentChet_to_listBrakeFragmentChet)
 
     companion object {
         @JvmStatic
