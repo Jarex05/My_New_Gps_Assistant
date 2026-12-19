@@ -1,6 +1,7 @@
 package com.mikhail_ryumkin_r.my_gps_assistant
 
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageMark
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageSnapshot
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.KlubMileage
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.LiveMileageCorrections
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.EvenRoutePicket
@@ -11,6 +12,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RouteMileageCorrectionsTest {
+    @Test
+    fun repeatedStepsUseTheDisplayedReadingButKeepTheOriginalPosition() {
+        val first = MileageSnapshot(6911235f, null, null)
+        assertEquals(6911235, first.displayedMeters)
+        val old = first.mark.copy(referenceMeters = first.displayedMeters + 100)
+        val second = MileageSnapshot(6917464f, null, 6917564.0)
+        val entered = KlubMileage.at(second.displayedMeters).shiftedBy(10)!!
+        assertEquals(KlubMileage(6917, 574), entered)
+        val mark = second.mark.copy(referenceMeters = entered.routeMeters)
+        assertEquals(6917464, mark.routeMeters)
+        val saved = RouteMileageCorrections(listOf(old, mark))
+        assertEquals(6922574.0, saved.correctedMeters(6922464.0), 0.001)
+        val partial = MileageSnapshot(6917464f, 1, 6917514.7)
+        assertEquals(6917515, partial.displayedMeters)
+        assertEquals(1, partial.mark.section)
+    }
+
+    @Test
+    fun quickStepsCarryAndBorrowAcrossKilometersAndStopAtFieldLimits() {
+        val start = KlubMileage(6917, 964)
+        val next = start.shiftedBy(50)!!
+        assertEquals(KlubMileage(6918, 14), next)
+        assertEquals(KlubMileage(6918, 64), next.shiftedBy(50))
+        assertEquals(KlubMileage(6917, 904), start.shiftedBy(-50)!!.shiftedBy(-10))
+        assertEquals(start, next.shiftedBy(-20)!!.shiftedBy(-30))
+        assertEquals(null, KlubMileage(0, 9).shiftedBy(-10))
+        assertEquals(null, KlubMileage(9999, 990).shiftedBy(10))
+    }
+
     @Test
     fun klubMileageUsesSameMetersAsRouteButDifferentKilometerNumberFromPicketAddress() {
         val cases = listOf(

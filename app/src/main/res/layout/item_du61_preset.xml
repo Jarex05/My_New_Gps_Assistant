@@ -31,6 +31,7 @@
             android:maxLines="2"
             android:stateListAnimator="@null"
             android:text="@string/du61_apply_preset"
+            android:textColor="@color/du61_preview_text"
             android:textAllCaps="false"
             app:autoSizeTextType="uniform"
             app:autoSizeMinTextSize="10sp"

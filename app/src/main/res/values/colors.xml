@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="map_readout">@android:color/transparent</color>
+    <color name="recording_speed">#C51637</color>
+    <color name="file_open_icon">#2748ED</color>
+    <color name="screen_surface">@color/white</color>
+    <color name="screen_text">@color/black</color>
+    <color name="control_surface">@color/white</color>
+    <color name="speed_reading">#F81944</color>
+    <color name="limit_alert">#D32F2F</color>
+    <color name="map_secondary">#757575</color>
+    <color name="track_inactive">#CFD8DC</color>
     <!-- # Кодекс: убраны ресурсы, на которые больше нет ссылок. -->
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>

@@ -8,6 +8,7 @@
     android:paddingBottom="12dp">
 
     <LinearLayout
+        android:background="@color/map_readout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
@@ -18,7 +19,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="12dp"
-            android:textColor="#D32F2F"
+            android:textColor="@color/limit_alert"
             android:textSize="21sp"
             android:textStyle="bold|italic" />
 
@@ -29,7 +30,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:maxLines="1"
-            android:textColor="@color/black"
+            android:textColor="@color/screen_text"
             android:textSize="18sp"
             android:textStyle="bold|italic"
             app:autoSizeTextType="uniform"
@@ -46,6 +47,6 @@
         android:layout_marginTop="3dp"
         android:indeterminate="false"
         android:max="100"
-        android:progressBackgroundTint="#CFD8DC"
-        android:progressTint="#D32F2F" />
+        android:progressBackgroundTint="@color/track_inactive"
+        android:progressTint="@color/limit_alert" />
 </LinearLayout>

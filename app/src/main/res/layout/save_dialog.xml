@@ -5,7 +5,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    app:cardBackgroundColor="@color/white"
+    app:cardBackgroundColor="@color/screen_surface"
     app:cardCornerRadius="8dp">
 
     <androidx.constraintlayout.widget.ConstraintLayout
@@ -18,7 +18,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="15dp"
             android:text="@string/distance_save_dialog"
-            android:textColor="#000000"
+            android:textColor="@color/screen_text"
             android:textSize="16sp"
             app:layout_constraintEnd_toEndOf="@+id/idTrackTitle"
             app:layout_constraintStart_toStartOf="@+id/idTrackTitle"

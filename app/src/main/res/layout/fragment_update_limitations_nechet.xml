@@ -4,7 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FFFFFF"
+    android:background="@color/screen_surface"
     android:orientation="vertical"
     android:paddingStart="@dimen/responsive_screen_padding"
     android:paddingEnd="@dimen/responsive_screen_padding"
@@ -42,7 +42,7 @@
             android:importantForAutofill="no"
             android:inputType="number"
             android:maxLength="4"
-            android:textColor="#000000"
+            android:textColor="@color/screen_text"
             tools:ignore="HardcodedText,TextContrastCheck"
             android:layout_weight="1" />
 
@@ -58,7 +58,7 @@
             android:hint="@string/fragment_update_pk_start_limitations_nechet"
             android:inputType="number"
             android:maxLength="2"
-            android:textColor="#000000"
+            android:textColor="@color/screen_text"
             tools:ignore="Autofill,HardcodedText,MissingConstraints,TextContrastCheck"
             android:layout_weight="1"
             android:layout_marginStart="10dp" />
@@ -83,7 +83,7 @@
             android:importantForAutofill="no"
             android:inputType="number"
             android:maxLength="4"
-            android:textColor="#000000"
+            android:textColor="@color/screen_text"
             tools:ignore="HardcodedText,TextContrastCheck"
             android:layout_weight="1" />
 
@@ -99,7 +99,7 @@
             android:hint="@string/fragment_update_pk_finish_limitations_nechet"
             android:inputType="number"
             android:maxLength="2"
-            android:textColor="#000000"
+            android:textColor="@color/screen_text"
             tools:ignore="Autofill,HardcodedText,MissingConstraints,TextContrastCheck"
             android:layout_weight="1"
             android:layout_marginStart="10dp" />
@@ -120,7 +120,7 @@
             android:ems="10"
             android:hint="@string/fragment_update_speed_limitations_nechet"
             android:inputType="number"
-            android:textColor="#000000"
+            android:textColor="@color/screen_text"
             tools:ignore="Autofill,TextContrastCheck,TouchTargetSizeCheck"
             android:layout_weight="1" />
     </LinearLayout>
@@ -149,7 +149,7 @@
         android:ems="10"
         android:inputType="number"
         android:maxLength="2"
-        android:textColor="#000000"
+        android:textColor="@color/screen_text"
         tools:ignore="Autofill,HardcodedText,TouchTargetSizeCheck" />
 
     <Space
@@ -171,7 +171,7 @@
             android:clickable="true"
             android:focusable="true"
             android:src="@drawable/is_update_cancel_redacktor_nechet"
-            app:backgroundTint="@color/white"
+            app:backgroundTint="@color/control_surface"
             tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
 
         <Space
@@ -186,7 +186,7 @@
             android:clickable="true"
             android:focusable="true"
             android:src="@drawable/is_update_save_redacktor_nechet"
-            app:backgroundTint="@color/white"
+            app:backgroundTint="@color/control_surface"
             tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
     </LinearLayout>
 </LinearLayout>

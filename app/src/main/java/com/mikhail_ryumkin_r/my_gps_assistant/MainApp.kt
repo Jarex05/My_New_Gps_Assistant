@@ -1,6 +1,8 @@
 package com.mikhail_ryumkin_r.my_gps_assistant
 
 import android.app.Application
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.preference.PreferenceManager
 import androidx.annotation.StringRes
 import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbHelper
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.MainDb
@@ -12,6 +14,17 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class MainApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        val mode = PreferenceManager.getDefaultSharedPreferences(this)
+            .getInt(DISPLAY_MODE, AppCompatDelegate.MODE_NIGHT_NO)
+        AppCompatDelegate.setDefaultNightMode(mode)
+    }
+
+    companion object {
+        const val DISPLAY_MODE = "display_night_mode"
+    }
+
     val database by lazy { MainDb.getDatabase(this) }
     internal val recordingDraft by lazy { RecordingDraftStore(database.getDao()) }
     private val startupMutex = Mutex()

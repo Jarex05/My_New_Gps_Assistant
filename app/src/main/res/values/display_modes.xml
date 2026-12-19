@@ -1,0 +1,9 @@
+<resources>
+    <string name="display_mode">Оформление карты и приложения</string>
+    <string name="display_mode_button">Оформление · %1$s</string>
+    <string-array name="display_modes">
+        <item>День</item>
+        <item>Ночь</item>
+        <item>Как на телефоне</item>
+    </string-array>
+</resources>

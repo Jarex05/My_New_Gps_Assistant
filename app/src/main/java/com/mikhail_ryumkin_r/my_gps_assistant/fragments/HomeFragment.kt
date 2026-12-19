@@ -50,7 +50,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationMod
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MyLocationService
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.NavigationGpsWatchdog
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageBackupRoute
-import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageMark
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageSnapshot
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageBackup
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageStore
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningProfile
@@ -205,6 +205,7 @@ class HomeFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        binding.map.applyMapTheme()
         reserveZoomControlsSpace()
         binding.map.addMapListener(routeMapListener)
         binding.map.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> renderLongRoute() }
@@ -387,7 +388,10 @@ class HomeFragment : Fragment() {
             if (isServiceRunning && update != null && reading != null && reading.routeId == routeId &&
                 MyLocationService.isCurrentNavigationUpdate(update) &&
                 NavigationGpsWatchdog.isFresh(reading.fixNanos, SystemClock.elapsedRealtimeNanos())
-            ) MileageMark(reading.routeMeters.roundToInt(), section = reading.section) else null
+            ) MileageSnapshot(
+                reading.routeMeters, reading.section,
+                update.mileageDisplay?.takeIf { it.routeId == routeId }?.meters,
+            ) else null
         }.also { it.show() }
     }
 
@@ -760,7 +764,12 @@ class HomeFragment : Fragment() {
     private fun drawRoute(lines: List<List<GeoPoint>>) {
         val map = binding.map
         map.overlays.removeAll(routeOverlays.toSet())
-        routeOverlays = lines.map { points -> Polyline(map).apply { setPoints(points) } }
+        routeOverlays = lines.map { points ->
+            Polyline(map).apply {
+                if (map.isNightMap) outlinePaint.color = Color.rgb(115, 183, 255)
+                setPoints(points)
+            }
+        }
         map.overlays.addAll(0, routeOverlays)
         trainOverlay?.let(::styleTrainOverlay)
         map.invalidate()
@@ -797,7 +806,8 @@ class HomeFragment : Fragment() {
         val orange = Color.rgb(255, 145, 0)
         val purple = Color.rgb(88, 30, 132)
         val cyan = Color.rgb(0, 213, 230)
-        line.outlinePaint.color = if (ColorUtils.calculateContrast(orange, routeColor) >= 4.5) orange
+        line.outlinePaint.color = if (binding.map.isNightMap) Color.rgb(255, 170, 45)
+            else if (ColorUtils.calculateContrast(orange, routeColor) >= 4.5) orange
             else listOf(purple, cyan).maxBy { ColorUtils.calculateContrast(it, routeColor) }
         line.outlinePaint.strokeWidth = (routePaint?.strokeWidth ?: 10f) + 2f
     }

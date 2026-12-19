@@ -417,15 +417,16 @@ class RouteWarningDistanceTest {
     }
 
     @Test
-    fun importedPantographSchedulesOnlyTheLoweringClip() {
+    fun importedPantographSchedulesPreparationAndLoweringSeparately() {
         val route = readCatalog("moscow-st-petersburg")
         val address = WarningAddress(211, 1)
         val events = RouteWarningEvents(route, 1, reverse = false)
         val target = route.resolve(address, null, false)!!
-        events.addPantograph(RouteWarningPoint(1, address, null, ""), preparation = false)
+        events.addPantograph(RouteWarningPoint(1, address, null, ""))
         val scheduler = MeasuredRouteWarnings()
         fun at(remaining: Double) = scheduler.update(target - remaining, 20.0, 50.0, events.points, emptyList())
             .clips.map { it.slot }
+        assertEquals(listOf(13), at(3000.0))
         assertTrue(at(2900.0).isEmpty())
         assertTrue(at(801.0).isEmpty())
         assertEquals(listOf(11), at(800.0))

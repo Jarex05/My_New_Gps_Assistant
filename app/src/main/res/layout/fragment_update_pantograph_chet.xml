@@ -4,7 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FFFFFF"
+    android:background="@color/screen_surface"
     android:orientation="vertical"
     android:paddingStart="@dimen/responsive_screen_padding"
     android:paddingEnd="@dimen/responsive_screen_padding"
@@ -42,7 +42,7 @@
             android:importantForAutofill="no"
             android:inputType="number"
             android:maxLength="4"
-            android:textColor="#000000"
+            android:textColor="@color/screen_text"
             tools:ignore="HardcodedText,TextContrastCheck"
             android:layout_weight="1" />
 
@@ -56,7 +56,7 @@
             android:hint="@string/fragment_update_pk_start_pantograph_chet"
             android:inputType="number"
             android:maxLength="2"
-            android:textColor="#000000"
+            android:textColor="@color/screen_text"
             tools:ignore="Autofill,HardcodedText,MissingConstraints,TextContrastCheck"
             android:layout_weight="1"
             android:layout_marginStart="10dp" />
@@ -81,7 +81,7 @@
             android:clickable="true"
             android:focusable="true"
             android:src="@drawable/is_cancel_update_pantograph_chet"
-            app:backgroundTint="@color/white"
+            app:backgroundTint="@color/control_surface"
             tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
 
         <Space
@@ -96,7 +96,7 @@
             android:clickable="true"
             android:focusable="true"
             android:src="@drawable/is_save_update_pantograph_chet"
-            app:backgroundTint="@color/white"
+            app:backgroundTint="@color/control_surface"
             tools:ignore="ContentDescription,SpeakableTextPresentCheck" />
     </LinearLayout>
 </LinearLayout>

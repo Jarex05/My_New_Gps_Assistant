@@ -116,7 +116,7 @@ class RecordingARouteFragment : Fragment() {
         val line = Polyline()
         pl = line
         displayedRecordingPoints = 0
-        line.outlinePaint.color = Color.BLUE
+        line.outlinePaint.color = if (mapRecording.isNightMap) Color.rgb(115, 183, 255) else Color.BLUE
         mapRecording.controller.setZoom(20.0)
         val mLocProvider = object : GpsMyLocationProvider(activity) {
             override fun onLocationChanged(location: Location) {
@@ -210,6 +210,7 @@ class RecordingARouteFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        binding.mapRecording.applyMapTheme()
 
         setOnClicksRecording()
         checkServiceStateRecording()

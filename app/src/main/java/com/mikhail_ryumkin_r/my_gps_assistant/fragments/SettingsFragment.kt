@@ -7,6 +7,8 @@ import android.view.View
 import android.widget.Button
 import androidx.annotation.ArrayRes
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatDelegate
+import com.mikhail_ryumkin_r.my_gps_assistant.MainApp
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.content.edit
 import androidx.fragment.app.Fragment
@@ -22,6 +24,23 @@ class SettingsFragment : Fragment(R.layout.fragment_responsive_settings) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val screen = FragmentResponsiveSettingsBinding.bind(view)
+        val modes = listOf(AppCompatDelegate.MODE_NIGHT_NO, AppCompatDelegate.MODE_NIGHT_YES,
+            AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        val labels = resources.getStringArray(R.array.display_modes)
+        fun selected() = modes.indexOf(preferences.getInt(MainApp.DISPLAY_MODE, modes.first())).coerceAtLeast(0)
+        screen.displayMode.text = getString(R.string.display_mode_button, labels[selected()])
+        screen.displayMode.setOnClickListener {
+            AlertDialog.Builder(requireContext())
+                .setTitle(R.string.display_mode)
+                .setSingleChoiceItems(labels, selected()) { dialog, index ->
+                    preferences.edit { putInt(MainApp.DISPLAY_MODE, modes[index]) }
+                    screen.displayMode.text = getString(R.string.display_mode_button, labels[index])
+                    dialog.dismiss()
+                    AppCompatDelegate.setDefaultNightMode(modes[index])
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
         // # Кодекс: сохраняем прежние ключи и значения настроек на новом экране.
         screen.detailedSwitch.isChecked = preferences.getBoolean("detailed_advance_warning", true)
         screen.detailedSwitch.setOnCheckedChangeListener { _, checked ->

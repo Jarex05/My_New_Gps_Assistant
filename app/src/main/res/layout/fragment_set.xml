@@ -58,7 +58,7 @@
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginBottom="16dp"
-        android:background="#CFD8DC" />
+        android:background="@color/track_inactive" />
 
     <TextView
         android:id="@+id/textView3"

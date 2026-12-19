@@ -71,14 +71,14 @@ internal class RouteWarningEvents(
             else -> return
         }
         val target = target(item) ?: return
-        points.add(MeasuredPointWarning(item.id, 12, target, 4000, 500))
-        points.add(MeasuredPointWarning(item.id, slot, target, 500, 0))
+        points.add(MeasuredPointWarning(item.id, 12, target, 4000, 500, item))
+        points.add(MeasuredPointWarning(item.id, slot, target, 500, 0, item))
     }
 
-    fun addPantograph(item: RouteWarningPoint, preparation: Boolean = true) {
+    fun addPantograph(item: RouteWarningPoint) {
         val target = target(item) ?: return
-        if (preparation) points.add(MeasuredPointWarning(item.id, 13, target, 3000, 800))
-        points.add(MeasuredPointWarning(item.id, 11, target, 800, 0))
+        points.add(MeasuredPointWarning(item.id, 13, target, 3000, 800, item))
+        points.add(MeasuredPointWarning(item.id, 11, target, 800, 0, item))
     }
 
     fun addCustomField(item: RouteWarningPoint) {
@@ -94,7 +94,7 @@ internal class RouteWarningEvents(
             else -> return
         }
         val target = target(item) ?: return
-        points.add(MeasuredPointWarning(item.id, slot, target, 0, -99))
+        points.add(MeasuredPointWarning(item.id, slot, target, 0, -99, item))
     }
 
     private fun oriented(value: Double): Double = if (reverse) -value else value

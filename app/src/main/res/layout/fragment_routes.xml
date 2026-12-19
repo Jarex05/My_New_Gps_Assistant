@@ -5,7 +5,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/white"
+    android:background="@color/screen_surface"
     tools:context=".fragments.RoutesFragment">
 
 
@@ -15,7 +15,7 @@
         android:layout_height="wrap_content"
         android:text="@string/tv_empty"
         android:textSize="24sp"
-        android:textColor="@color/black"
+        android:textColor="@color/screen_text"
         app:layout_constraintBottom_toBottomOf="@+id/rcView"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -58,7 +58,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:textColor="@color/black"
+                android:textColor="@color/screen_text"
                 tools:text="Чтение файла · 36%" />
 
             <Button

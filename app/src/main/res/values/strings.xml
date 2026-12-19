@@ -246,6 +246,11 @@
     <string name="mileage_mark">%1$s → %2$s (%3$+d м)</string>
     <string name="mileage_address">%1$d км %2$03d м</string>
     <string name="mileage_map_reading">По исходной карте в формате КЛУБ‑У — %1$s</string>
+    <string name="mileage_at_capture">На экране при отметке — %1$s</string>
+    <string name="mileage_step">%1$+d м</string>
+    <string name="mileage_change">Изменение от отметки — %1$+d м</string>
+    <string name="mileage_km_short">Километр</string>
+    <string name="mileage_m_short">Метры</string>
     <string name="mileage_reference">Показание КЛУБ‑У</string>
     <string name="mileage_kilometer">Километр (до 4 цифр)</string>
     <string name="mileage_meter">Метры от начала километра (до 3 цифр)</string>

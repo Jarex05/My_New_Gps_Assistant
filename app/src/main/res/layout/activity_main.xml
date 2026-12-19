@@ -75,7 +75,7 @@
                     android:layout_height="wrap_content"
                     android:backgroundTint="@color/lavender"
                     android:src="@drawable/baseline_add_24"
-                    app:backgroundTint="@color/white"
+                    app:backgroundTint="@color/control_surface"
                     app:borderWidth="4dp"
                     app:layout_anchor="@id/bottomAppBar"
                     app:maxImageSize="32dp"
@@ -88,7 +88,7 @@
             android:id="@+id/startupOverlay"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/white"
+            android:background="@color/screen_surface"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
@@ -149,8 +149,8 @@
         android:layout_gravity="start"
         app:itemIconTint="@color/icon_nav_menu"
         app:itemMaxLines="2"
-        app:itemTextColor="@color/black"
-        android:background="@color/white"
+        app:itemTextColor="@color/screen_text"
+        android:background="@color/screen_surface"
         app:headerLayout="@layout/nav_header"
         app:menu="@menu/nav_menu"/>
 
@@ -198,7 +198,7 @@
 <!--            android:id="@+id/bottomAppBar"-->
 <!--            android:layout_gravity="bottom"-->
 <!--            android:backgroundTint="@color/lavender"-->
-<!--            app:titleTextColor="@color/black"-->
+<!--            app:titleTextColor="@color/screen_text"-->
 <!--            app:fabAlignmentMode="center"-->
 <!--            app:fabCradleMargin="20dp"-->
 <!--            app:fabCradleRoundedCornerRadius="50dp">-->
@@ -221,7 +221,7 @@
 <!--            android:layout_marginBottom="45dp"-->
 <!--            android:backgroundTint="@color/lavender"-->
 <!--            android:src="@drawable/baseline_add_24"-->
-<!--            app:backgroundTint="@color/white"-->
+<!--            app:backgroundTint="@color/control_surface"-->
 <!--            app:borderWidth="10dp"-->
 <!--            app:layout_anchor="@id/bottomAppBar"-->
 <!--            app:maxImageSize="40dp"-->
@@ -237,8 +237,8 @@
 <!--    android:layout_height="match_parent"-->
 <!--    android:layout_gravity="start"-->
 <!--    app:itemIconTint="@color/icon_nav_menu"-->
-<!--    app:itemTextColor="@color/black"-->
-<!--    android:background="@color/white"-->
+<!--    app:itemTextColor="@color/screen_text"-->
+<!--    android:background="@color/screen_surface"-->
 <!--    app:headerLayout="@layout/nav_header"-->
 <!--    app:menu="@menu/nav_menu"/>-->
 

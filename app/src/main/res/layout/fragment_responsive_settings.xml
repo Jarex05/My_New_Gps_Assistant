@@ -4,12 +4,23 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/white"
+    android:background="@color/screen_surface"
     android:orientation="vertical"
     android:paddingStart="@dimen/responsive_screen_padding"
     android:paddingTop="8dp"
     android:paddingEnd="@dimen/responsive_screen_padding"
     android:paddingBottom="8dp">
+
+    <androidx.appcompat.widget.AppCompatButton
+        android:id="@+id/displayMode"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1.4"
+        android:maxLines="2"
+        android:textAllCaps="false"
+        app:autoSizeTextType="uniform"
+        app:autoSizeMinTextSize="12sp"
+        app:autoSizeMaxTextSize="16sp" />
 
     <LinearLayout
         android:id="@+id/detailedRow"

@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:background="@color/white"
+    android:background="@color/screen_surface"
     tools:context=".fragments.HomeFragment">
 
     <org.osmdroid.views.MapView
@@ -28,7 +28,7 @@
         android:layout_marginTop="20dp"
         android:layout_marginEnd="10dp"
         android:showText="true"
-        android:textColor="@color/black"
+        android:textColor="@color/screen_text"
         android:textOff="@string/offSwitch"
         android:textOn="@string/onSwitch"
         android:theme="@style/MySwitch"
@@ -44,7 +44,7 @@
         android:layout_marginEnd="20dp"
         android:clickable="true"
         android:src="@drawable/is_play"
-        app:backgroundTint="@color/white"
+        app:backgroundTint="@color/control_surface"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         tools:ignore="ContentDescription,KeyboardInaccessibleWidget,SpeakableTextPresentCheck" />
@@ -57,17 +57,18 @@
         android:clickable="true"
         android:src="@drawable/is_my_loc_center"
         android:visibility="gone"
-        app:backgroundTint="@color/white"
+        app:backgroundTint="@color/control_surface"
         app:layout_constraintEnd_toEndOf="@+id/fStartStop"
         app:layout_constraintTop_toBottomOf="@+id/fStartStop"
         tools:ignore="ContentDescription,KeyboardInaccessibleWidget,SpeakableTextPresentCheck" />
 
     <TextView
         android:id="@+id/tvSpeed"
+        android:background="@color/map_readout"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginEnd="40dp"
-        android:textColor="#F81944"
+        android:textColor="@color/speed_reading"
         android:textSize="16sp"
         android:textStyle="bold|italic"
         android:visibility="gone"
@@ -77,11 +78,12 @@
 
     <TextView
         android:id="@+id/tvDistance"
+        android:background="@color/map_readout"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="19dp"
         android:layout_marginEnd="200dp"
-        android:textColor="#000000"
+        android:textColor="@color/screen_text"
         android:textSize="16sp"
         android:textStyle="italic"
         android:visibility="gone"
@@ -91,11 +93,12 @@
 
     <TextView
         android:id="@+id/tvKmPk"
+        android:background="@color/map_readout"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="40dp"
         android:layout_marginTop="74dp"
-        android:textColor="#000000"
+        android:textColor="@color/screen_text"
         android:textSize="20sp"
         android:textStyle="bold|italic"
         android:visibility="gone"
@@ -113,7 +116,7 @@
         android:text="@string/mileage_corrections"
         android:textAllCaps="false"
         android:visibility="gone"
-        app:backgroundTint="@color/white"
+        app:backgroundTint="@color/control_surface"
         app:layout_constrainedWidth="true"
         app:layout_constraintEnd_toStartOf="@id/fStartStop"
         app:layout_constraintHorizontal_bias="0"
@@ -131,12 +134,13 @@
 
     <TextView
         android:id="@+id/tvUnresolvedRouteWarnings"
+        android:background="@color/map_readout"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="30dp"
         android:layout_marginTop="8dp"
         android:layout_marginEnd="30dp"
-        android:textColor="@color/black"
+        android:textColor="@color/screen_text"
         android:textSize="15sp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
@@ -162,13 +166,14 @@
 
     <TextView
         android:id="@+id/tvNoLimitations"
+        android:background="@color/map_readout"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="30dp"
         android:layout_marginTop="12dp"
         android:paddingTop="2dp"
         android:text="@string/home_no_active_limitations"
-        android:textColor="#757575"
+        android:textColor="@color/map_secondary"
         android:textSize="15sp"
         android:textStyle="italic"
         android:visibility="gone"

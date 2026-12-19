@@ -2,11 +2,15 @@ package com.mikhail_ryumkin_r.my_gps_assistant.location.locationService
 
 import java.util.TreeMap
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal const val MAX_ROUTE_METERS = 9_999_999
 
 internal data class KlubMileage(val kilometer: Int, val meter: Int) {
     val routeMeters: Int get() = kilometer * 1000 + meter
+
+    fun shiftedBy(step: Int): KlubMileage? =
+        (routeMeters + step).takeIf { it in 0..MAX_ROUTE_METERS }?.let { at(it) }
 
     companion object {
         val kilometers = 0..(MAX_ROUTE_METERS / 1000)
@@ -14,6 +18,12 @@ internal data class KlubMileage(val kilometer: Int, val meter: Int) {
 
         fun at(routeMeters: Int): KlubMileage = KlubMileage(routeMeters / 1000, routeMeters % 1000)
     }
+}
+
+// Привязка остаётся на исходной карте, а шаги отсчитываются от показания при нажатии.
+internal class MileageSnapshot(raw: Float, section: Int?, displayed: Double?) {
+    val mark = MileageMark(raw.roundToInt(), section = section)
+    val displayedMeters = displayed?.roundToInt() ?: mark.routeMeters
 }
 
 internal data class MileageMark(

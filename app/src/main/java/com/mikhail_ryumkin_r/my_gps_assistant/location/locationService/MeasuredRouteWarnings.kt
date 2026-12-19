@@ -8,7 +8,13 @@ internal data class MeasuredPointWarning(
     val target: Double,
     val lead: Int,
     val expiresBefore: Int,
-)
+    val source: RouteWarningPoint? = null,
+) {
+    // Сохраняем адрес записи, а не вычисленное расстояние, которое меняется с поправками.
+    val playbackKey: String? get() = source?.let {
+        "$slot:$id:${it.address.kilometer}:${it.address.picket}:${it.binding?.section}:${it.kind}"
+    }
+}
 
 internal data class MeasuredSpeedWarning(
     val id: Int,
@@ -53,6 +59,7 @@ internal class MeasuredRouteWarnings {
         trainClearance: Double,
         points: List<MeasuredPointWarning>,
         limits: List<MeasuredSpeedWarning>,
+        played: Set<String> = emptySet(),
     ): MeasuredWarningFrame {
         if (mileageChanged) {
             val spokenPoints = startedPoints.mapTo(hashSetOf()) { it.id to it.slot }
@@ -77,6 +84,7 @@ internal class MeasuredRouteWarnings {
         for (warning in points.sortedBy { it.target - it.lead }) {
             val before = warning.target - position
             if (before <= warning.lead && before > warning.expiresBefore &&
+                warning.playbackKey !in played &&
                 warning !in startedPoints && queuedPoints.add(warning)
             ) {
                 clips.add(MeasuredClip(warning.slot, warning.target - warning.expiresBefore, warning))

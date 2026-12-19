@@ -4,17 +4,22 @@ import android.app.AlertDialog
 import android.content.Context
 import android.text.InputFilter
 import android.text.InputType
+import android.view.Gravity
 import android.view.View.MeasureSpec
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.ScrollView
 import android.widget.SimpleAdapter
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.widget.doAfterTextChanged
 import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.KlubMileage
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageMark
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageSnapshot
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageCorrections
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteMileageStore
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningProfile
@@ -30,7 +35,7 @@ internal class RouteMileageDialog(
     private val importFile: () -> Unit,
     private val mileageRanges: List<IntRange>?,
     private val profile: RouteWarningProfile?,
-    private val currentMark: () -> MileageMark?,
+    private val currentMark: () -> MileageSnapshot?,
 ) {
     private val store = RouteMileageStore(context)
     private var dialog: AlertDialog? = null
@@ -126,20 +131,17 @@ internal class RouteMileageDialog(
     }
 
     private fun record() {
-        val mark = currentMark()
-        if (mark == null || (mileageRanges != null && mark.section == null)) {
+        val snapshot = currentMark()
+        if (snapshot == null || (mileageRanges != null && snapshot.mark.section == null)) {
             Toast.makeText(context, R.string.mileage_wait_for_fix, Toast.LENGTH_SHORT).show()
             show()
             return
         }
+        val mark = snapshot.mark
         val marks = loadMarks()
         val existing = marks.firstOrNull { it.position == mark.position }
-        if (existing != null) {
-            edit(existing)
-        } else {
-            store.save(routeId, marks + mark)
-            edit(mark)
-        }
+        if (existing == null) store.save(routeId, marks + mark)
+        edit(existing ?: mark, capturedMeters = snapshot.displayedMeters)
     }
 
     private fun sectionLabel(section: Int?): String = section?.let { profile?.sectionName(it) }
@@ -161,32 +163,87 @@ internal class RouteMileageDialog(
         dialog = builder.show()
     }
 
-    private fun edit(mark: MileageMark, section: Int? = mark.section) {
+    private fun edit(mark: MileageMark, section: Int? = mark.section, capturedMeters: Int? = null) {
         val kilometer = numberField(R.string.mileage_kilometer, KlubMileage.kilometers.last.toString().length)
         val meter = numberField(R.string.mileage_meter, KlubMileage.meters.last.toString().length)
-        mark.enteredReferenceMeters?.let {
-            val reference = KlubMileage.at(it)
+        val initial = capturedMeters ?: mark.enteredReferenceMeters
+            ?: RouteMileageCorrections(loadMarks(), mileageRanges)
+                .correctedMeters(mark.routeMeters.toDouble(), section).roundToInt()
+        fun setReading(reference: KlubMileage) {
             kilometer.setText(reference.kilometer.toString())
             meter.setText(reference.meter.toString().padStart(3, '0'))
         }
-        val padding = (24 * context.resources.displayMetrics.density).roundToInt()
+        setReading(KlubMileage.at(initial))
+        fun reading(): KlubMileage? {
+            val km = kilometer.text.toString().toIntOrNull() ?: return null
+            val meters = meter.text.toString().toIntOrNull() ?: return null
+            return KlubMileage(km, meters)
+        }
+        val padding = (16 * context.resources.displayMetrics.density).roundToInt()
+        val change = TextView(context).apply { gravity = Gravity.CENTER }
+        val steps = mutableListOf<Pair<Int, Button>>()
+        fun column() = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         val fields = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padding, padding / 2, padding, 0)
             addView(TextView(context).apply {
-                text = context.getString(R.string.mileage_map_reading, address(mark.routeMeters))
+                text = if (capturedMeters != null) context.getString(R.string.mileage_at_capture, address(capturedMeters))
+                    else context.getString(R.string.mileage_map_reading, address(mark.routeMeters))
             })
             if (section != null) addView(TextView(context).apply { text = sectionLabel(section) })
-            addView(kilometer)
-            addView(meter)
+            addView(LinearLayout(context).apply {
+                for ((label, input) in listOf(R.string.mileage_km_short to kilometer, R.string.mileage_m_short to meter)) {
+                    addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(TextView(context).apply {
+                            setText(label)
+                            gravity = Gravity.CENTER
+                        })
+                        input.gravity = Gravity.CENTER
+                        input.textSize = 23f
+                        input.setSingleLine()
+                        input.setSelectAllOnFocus(true)
+                        input.hint = context.getString(label)
+                        addView(input)
+                    }, column())
+                }
+            })
+            addView(change)
+            for (size in listOf(10, 20, 30, 50)) {
+                addView(LinearLayout(context).apply {
+                    for (step in listOf(-size, size)) {
+                        val button = Button(context).apply {
+                            isAllCaps = false
+                            text = context.getString(R.string.mileage_step, step)
+                            textSize = 18f
+                            minimumHeight = padding * 3
+                            setOnClickListener { reading()?.shiftedBy(step)?.let(::setReading) }
+                        }
+                        steps.add(step to button)
+                        addView(button, column())
+                    }
+                })
+            }
             if (mark.referenceNeedsReview) {
                 addView(TextView(context).apply { setText(R.string.mileage_review_reference) })
             }
             addView(TextView(context).apply { setText(R.string.mileage_live_update) })
         }
+        fun refreshSteps() {
+            val current = reading()
+            change.text = current?.let { context.getString(R.string.mileage_change, it.routeMeters - initial) }
+            for ((step, button) in steps) button.isEnabled = current?.shiftedBy(step) != null
+        }
+        kilometer.doAfterTextChanged { refreshSteps() }
+        meter.doAfterTextChanged { refreshSteps() }
+        refreshSteps()
         val editor = AlertDialog.Builder(context)
             .setTitle(R.string.mileage_reference)
-            .setView(fields)
+            .setView(ScrollView(context).apply {
+                isFocusableInTouchMode = true
+                addView(fields)
+                requestFocus()
+            })
             .setPositiveButton(R.string.mileage_save, null)
             .setNegativeButton(R.string.mileage_back) { _, _ -> show() }
             .setNeutralButton(R.string.mileage_delete) { _, _ -> confirmDelete(mark) }

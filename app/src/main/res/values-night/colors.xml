@@ -1,0 +1,18 @@
+<resources>
+    <color name="map_readout">#DB101821</color>
+    <color name="recording_speed">@color/speed_reading</color>
+    <color name="file_open_icon">@color/icon_nav_menu</color>
+    <color name="screen_surface">#101821</color>
+    <color name="screen_text">#DFE9F1</color>
+    <color name="screen_text_secondary">#B9C9D7</color>
+    <color name="screen_text_tertiary">#A5B6C5</color>
+    <color name="control_surface">#93A8BB</color>
+    <color name="speed_reading">#FF8091</color>
+    <color name="limit_alert">#FF887E</color>
+    <color name="map_secondary">#B7C9D9</color>
+    <color name="track_inactive">#405264</color>
+    <color name="lavender">#202F44</color>
+    <color name="icon_nav_menu">#92C3FF</color>
+    <color name="green">#8BD475</color>
+    <color name="red">#FF887E</color>
+</resources>
