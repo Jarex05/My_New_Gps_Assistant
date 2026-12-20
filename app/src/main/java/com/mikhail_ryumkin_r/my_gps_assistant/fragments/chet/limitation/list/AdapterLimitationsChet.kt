@@ -11,22 +11,27 @@ import androidx.navigation.findNavController
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.applyWarningCardTextColor
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemLimitationsChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import kotlin.collections.ArrayList
+import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.warningRouteLabel
 import java.util.Locale
 
 class AdapterLimitationsChet(listMain: ArrayList<ListItemLimitationsChet>, private var listLimitationsFragmentChet: ListLimitationsFragmentChet) : RecyclerView.Adapter<AdapterLimitationsChet.MyViewHolder>() {
     private var listArray = listMain
+    private var routeLabels = emptyMap<WarningRouteBinding?, String>()
 
     inner class MyViewHolder(view: View, context: ListLimitationsFragmentChet) : RecyclerView.ViewHolder(view) {
         private val binding = ItemLimitationsChetBinding.bind(view)
 
         @SuppressLint("UseKtx")
-        fun setData(item: ListItemLimitationsChet) = with(binding){
+        fun setData(item: ListItemLimitationsChet, routeLabel: String) = with(binding) {
+            warningRouteLabel.text = routeLabel
             // # Кодекс: используем цифровой формат маршрутных отметок.
             kmStartItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.startChet)
             pkStartItemLimitationsChet.text = String.format(Locale.ROOT, "%d", item.picketStartChet)
@@ -47,6 +52,7 @@ class AdapterLimitationsChet(listMain: ArrayList<ListItemLimitationsChet>, priva
                         .getString("color_limitation_key", "#FF009EDA")))
             }
 
+            idItemLayoutLimitationsChet.applyWarningCardTextColor()
             idItemLayoutLimitationsChet.onEditorClick(R.id.listLimitationsFragmentChet) {
                 val action = ListLimitationsFragmentChetDirections.actionListLimitationsFragmentChetToUpdateLimitationsFragmentChet(item)
                 idItemLayoutLimitationsChet.findNavController().navigate(action)
@@ -63,12 +69,20 @@ class AdapterLimitationsChet(listMain: ArrayList<ListItemLimitationsChet>, priva
         return listArray.size
     }
 
+    internal fun positionOf(rowId: Long): Int = listArray.indexOfFirst { it.idChet.toLong() == rowId }
+
     override fun onBindViewHolder(holder: MyViewHolder, position: Int) {
-        holder.setData(listArray[position])
+        val item = listArray[position]
+        val label = routeLabels[item.warningRoute] ?: holder.itemView.context.warningRouteLabel(item.warningRoute, null)
+        holder.setData(item, label)
     }
 
     @SuppressLint("NotifyDataSetChanged")
-    fun updateLimitationsChet(listItems: List<ListItemLimitationsChet>){
+    fun updateLimitationsChet(
+        listItems: List<ListItemLimitationsChet>,
+        labels: Map<WarningRouteBinding?, String>,
+    ) {
+        routeLabels = labels
         listArray.clear()
         listArray.addAll(listItems)
         listArray.sortBy { it.speedChet }

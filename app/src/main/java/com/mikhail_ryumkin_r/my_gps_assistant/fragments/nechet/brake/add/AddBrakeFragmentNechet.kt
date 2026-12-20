@@ -1,6 +1,7 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.brake.add
 
 import android.os.Bundle
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.WarningEditorRoutes
 import android.util.Log
 import androidx.fragment.app.Fragment
 import android.view.LayoutInflater
@@ -21,6 +22,7 @@ import kotlin.text.ifEmpty
 
 class AddBrakeFragmentNechet : Fragment() {
 
+    private lateinit var warningRoutes: WarningEditorRoutes
     private lateinit var binding: FragmentAddBrakeNechetBinding
 
     private lateinit var myDbManagerBrake: MyDbManagerBrake
@@ -66,6 +68,7 @@ class AddBrakeFragmentNechet : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        warningRoutes = WarningEditorRoutes(this, binding.warningEditorRouteButton, inForm = true)
         init(view)
         myDbManagerBrake.openDb()
         closeAfterViewJobs(myDbManagerBrake::closeDb)
@@ -84,6 +87,7 @@ class AddBrakeFragmentNechet : Fragment() {
         savePointFromEditor(
             WarningAddress(startKm, startPk),
             oddDirection = true,
+            newWarningRouteId = warningRoutes.routeForSave() ?: return,
             destination = R.id.action_addBrakeFragmentNechet_to_listBrakeFragmentNechet,
         ) { route ->
             myDbManagerBrake.insertToDbBrakeNechet(startKm, startPk, textSpinner, warningRoute = route)

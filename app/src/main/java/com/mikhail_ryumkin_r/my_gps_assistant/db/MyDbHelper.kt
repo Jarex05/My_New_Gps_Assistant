@@ -48,6 +48,25 @@ class MyDbHelper(context: Context) : SQLiteOpenHelper(context, MyDbNameClass.DAT
         if (oldVersion < 7 && newVersion >= 7) addWarningRoutes(db)
         if (oldVersion < 8 && newVersion >= 8) addWarningRangeEnds(db)
         if (oldVersion < 9 && newVersion >= 9) addPantographSource(db)
+        if (oldVersion < 10 && newVersion >= 10) {
+            preventLimitIdReuse(db, MyDbNameClass.TABLE_NAME_LIMITATIONS_CHET, MyDbNameClass.CREATE_TABLE_LIMITATIONS_CHET)
+            preventLimitIdReuse(db, MyDbNameClass.TABLE_NAME_LIMITATIONS_NECHET, MyDbNameClass.CREATE_TABLE_LIMITATIONS_NECHET)
+        }
+    }
+
+    private fun preventLimitIdReuse(db: SQLiteDatabase, table: String, createTableSql: String) {
+        val previousTable = "${table}_before_autoincrement"
+        db.execSQL("ALTER TABLE $table RENAME TO $previousTable")
+        db.execSQL(createTableSql)
+        // Earlier upgrades could append route columns in a different order.
+        val columns = db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            val name = cursor.getColumnIndexOrThrow("name")
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getString(name))
+            }.joinToString(", ")
+        }
+        db.execSQL("INSERT INTO $table ($columns) SELECT $columns FROM $previousTable")
+        db.execSQL("DROP TABLE $previousTable")
     }
 
     private fun addWarningRoutes(db: SQLiteDatabase) {

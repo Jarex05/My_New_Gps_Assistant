@@ -6,6 +6,23 @@ import android.os.Parcel
 
 data class WarningRouteBinding(val routeId: Int, val section: Int?, val finishSection: Int? = null)
 
+internal fun WarningRouteBinding?.overlapsPointScope(other: WarningRouteBinding?): Boolean =
+    this == null || other == null || (routeId == other.routeId &&
+        (section == null || other.section == null || section == other.section))
+
+internal fun matchesPermanentLimitScope(
+    permanent: WarningRouteBinding?,
+    imported: WarningRouteBinding?,
+    requiresSection: Boolean,
+): Boolean {
+    if (imported == null) return permanent == null
+    if (permanent == null) return !requiresSection
+    if (permanent.routeId != imported.routeId) return false
+    if (permanent.section == null && permanent.finishSection == null) return !requiresSection
+    return permanent.section == imported.section &&
+        (permanent.finishSection ?: permanent.section) == (imported.finishSection ?: imported.section)
+}
+
 internal const val WARNING_ROUTE_ID = "warning_route_id"
 internal const val WARNING_SECTION = "warning_section"
 internal const val WARNING_FINISH_SECTION = "warning_finish_section"

@@ -1,6 +1,7 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.brake.add
 
 import android.os.Bundle
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.WarningEditorRoutes
 import androidx.fragment.app.Fragment
 import android.view.LayoutInflater
 import android.view.View
@@ -19,6 +20,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 
 class AddBrakeFragmentChet : Fragment() {
     private lateinit var myDbManagerBrake: MyDbManagerBrake
+    private lateinit var warningRoutes: WarningEditorRoutes
     private lateinit var binding: FragmentAddBrakeChetBinding
     private lateinit var spinner: Spinner
     private var textSpinner = ""
@@ -60,6 +62,7 @@ class AddBrakeFragmentChet : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        warningRoutes = WarningEditorRoutes(this, binding.warningEditorRouteButton, inForm = true)
         init(view)
         myDbManagerBrake.openDb()
         closeAfterViewJobs(myDbManagerBrake::closeDb)
@@ -78,6 +81,7 @@ class AddBrakeFragmentChet : Fragment() {
         savePointFromEditor(
             WarningAddress(startKm, startPk),
             oddDirection = false,
+            newWarningRouteId = warningRoutes.routeForSave() ?: return,
             destination = R.id.action_addBrakeFragmentChet_to_listBrakeFragmentChet,
         ) { route ->
             myDbManagerBrake.insertToDbBrakeChet(startKm, startPk, textSpinner, warningRoute = route)

@@ -9,6 +9,7 @@ import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateLimitationsChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
@@ -16,6 +17,9 @@ import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.readLimitationSpeed
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.validateLegacyLimitationRange
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.showSavedWarning
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.writeManualLimitation
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
 import kotlin.getValue
 import kotlin.text.ifEmpty
@@ -78,11 +82,6 @@ class UpdateLimitationsFragmentChet : Fragment() {
         myDbManagerLimitations = MyDbManagerLimitations(v.context)
     }
 
-    override fun onResume() {
-        super.onResume()
-        myDbManagerLimitations.openDb()
-    }
-
     private fun updateChet() {
         val startKm = (binding.edUpdateStartLimitationsChet.text.ifEmpty{ 0 }.toString()).toInt()
         val startPk = (binding.edUpdatePkStartLimitationsChet.text.ifEmpty{ 0 }.toString()).toInt()
@@ -91,78 +90,37 @@ class UpdateLimitationsFragmentChet : Fragment() {
         val speed = binding.edUpdateSpeedLimitationsChet.readLimitationSpeed() ?: return
         val switch = (binding.editLimitationChetUpdateSwitch.text.ifEmpty{ 0 }.toString()).toInt()
 
-        if (saveOnMeasuredRoute(
-                WarningAddress(startKm, startPk),
-                oddDirection = false,
-                finish = WarningAddress(finishKm, finishPk),
-                previous = args.itemLimitationsChet.warningRoute,
-            ) { route ->
-                myDbManagerLimitations.updateDbDataLimitationsChet(startKm, startPk, finishKm, finishPk, speed, switch, args.itemLimitationsChet.idChet, warningRoute = route)
-                SharedPref.setValueChetStart(requireActivity(), startKm)
-                findNavController().navigate(R.id.action_updateLimitationsFragmentChet_to_listLimitationsFragmentChet)
-                showToast("Сохранено!")
-            }) return
-
-        if (startKm != 0 && startPk != 0 && finishKm != 0 && finishPk != 0){
-            if (startKm.toString() != "" && startPk.toString() != "" && finishKm.toString() != "" && finishPk.toString() != ""){
-                if (startPk.toString() == "1" || startPk.toString() == "2" || startPk.toString() == "3" || startPk.toString() == "4" || startPk.toString() == "5" || startPk.toString() == "6" || startPk.toString() == "7" || startPk.toString() == "8" || startPk.toString() == "9" || startPk.toString() == "10"){
-                    if (finishPk.toString() == "1" || finishPk.toString() == "2" || finishPk.toString() == "3" || finishPk.toString() == "4" || finishPk.toString() == "5" || finishPk.toString() == "6" || finishPk.toString() == "7" || finishPk.toString() == "8" || finishPk.toString() == "9" || finishPk.toString() == "10"){
-                        if (startKm < finishKm){
-                            myDbManagerLimitations.updateDbDataLimitationsChet(startKm, startPk, finishKm, finishPk, speed, switch, args.itemLimitationsChet.idChet)
-                            SharedPref.setValueChetStart(requireActivity(), startKm)
-                            SharedPref.setValueUpdateStartKm(requireActivity(), startKm)
-                            SharedPref.setValueUpdateStartPk(requireActivity(), startPk)
-                            SharedPref.setValueUpdateStartFinish(requireActivity(), finishKm)
-                            SharedPref.setValueUpdateFinishPk(requireActivity(), finishPk)
-                            SharedPref.setValueUpdateSpeed(requireActivity(), speed)
-                            SharedPref.setValueUpdateId(requireActivity(), args.itemLimitationsChet.idChet)
-                            findNavController().navigate(R.id.action_updateLimitationsFragmentChet_to_listLimitationsFragmentChet)
-                            showToast("Сохранено!")
-                        }
-                        if (startKm == finishKm){
-                            if (startPk < finishPk){
-                                myDbManagerLimitations.updateDbDataLimitationsChet(startKm, startPk, finishKm, finishPk, speed, switch, args.itemLimitationsChet.idChet)
-                                SharedPref.setValueChetStart(requireActivity(), startKm)
-                                SharedPref.setValueUpdateStartKm(requireActivity(), startKm)
-                                SharedPref.setValueUpdateStartPk(requireActivity(), startPk)
-                                SharedPref.setValueUpdateStartFinish(requireActivity(), finishKm)
-                                SharedPref.setValueUpdateFinishPk(requireActivity(), finishPk)
-                                SharedPref.setValueUpdateSpeed(requireActivity(), speed)
-                                SharedPref.setValueUpdateId(requireActivity(), args.itemLimitationsChet.idChet)
-                                findNavController().navigate(R.id.action_updateLimitationsFragmentChet_to_listLimitationsFragmentChet)
-                                showToast("Сохранено!")
-                            }
-                            if (startPk == finishPk){
-                                myDbManagerLimitations.updateDbDataLimitationsChet(startKm, startPk, finishKm, finishPk, speed, switch, args.itemLimitationsChet.idChet)
-                                SharedPref.setValueChetStart(requireActivity(), startKm)
-                                SharedPref.setValueUpdateStartKm(requireActivity(), startKm)
-                                SharedPref.setValueUpdateStartPk(requireActivity(), startPk)
-                                SharedPref.setValueUpdateStartFinish(requireActivity(), finishKm)
-                                SharedPref.setValueUpdateFinishPk(requireActivity(), finishPk)
-                                SharedPref.setValueUpdateSpeed(requireActivity(), speed)
-                                SharedPref.setValueUpdateId(requireActivity(), args.itemLimitationsChet.idChet)
-                                findNavController().navigate(R.id.action_updateLimitationsFragmentChet_to_listLimitationsFragmentChet)
-                                showToast("Сохранено!")
-                            }
-                            if (startPk > finishPk){
-                                showToast("Некорректные данные!")
-                            }
-                        }
-                        if (startKm > finishKm){
-                            showToast("Некорректные данные!")
-                        }
-                    }
-                    else{
-                        showToast("Поле 'Пикет' должно содержать число не менее '1' и не более '10'")
-                    }
-                }
-                else{
-                    showToast("Поле 'Пикет' должно содержать число не менее '1' и не более '10'")
-                }
+        val item = args.itemLimitationsChet
+        val savedRoute = item.warningRoute
+        val start = WarningAddress(startKm, startPk)
+        val finish = WarningAddress(finishKm, finishPk)
+        val unchanged = start == WarningAddress(item.startChet, item.picketStartChet) &&
+            finish == WarningAddress(item.finishChet, item.picketFinishChet)
+        fun save(route: WarningRouteBinding?) {
+            val rowId = writeManualLimitation(myDbManagerLimitations) {
+                    myDbManagerLimitations.updateDbDataLimitationsChet(
+                        startKm, startPk, finishKm, finishPk, speed, switch, item.idChet, warningRoute = route,
+                    )
+            } ?: return
+            if (route == null) {
+                SharedPref.setValueUpdateStartKm(requireActivity(), startKm)
+                SharedPref.setValueUpdateStartPk(requireActivity(), startPk)
+                SharedPref.setValueUpdateStartFinish(requireActivity(), finishKm)
+                SharedPref.setValueUpdateFinishPk(requireActivity(), finishPk)
+                SharedPref.setValueUpdateSpeed(requireActivity(), speed)
+                SharedPref.setValueUpdateId(requireActivity(), item.idChet)
             }
-        } else {
-            showToast("Вы не ввели значения для сохранения!")
+            showSavedWarning(R.id.action_updateLimitationsFragmentChet_to_listLimitationsFragmentChet, rowId)
+            showToast("Сохранено!")
         }
+        if (savedRoute != null && unchanged) {
+            save(savedRoute)
+            return
+        }
+        if (saveOnMeasuredRoute(start, oddDirection = false, finish = finish, previous = savedRoute,
+                allowUnprofiledLimit = true, save = ::save)) return
+
+        if (validateLegacyLimitationRange(start, finish, oddDirection = false)) save(null)
     }
 
     override fun onDestroy() {

@@ -1,5 +1,7 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.location.locationService
 
+internal fun isNavigationMoving(speedMetersPerSecond: Float): Boolean = speedMetersPerSecond > 0.4f
+
 internal enum class NavigationGpsStatus {
     WAITING,
     AVAILABLE,

@@ -1,6 +1,7 @@
 package com.mikhail_ryumkin_r.my_gps_assistant
 
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RecordingGpsFilter
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.skipsCompleteRecordingPicket
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -155,6 +156,7 @@ class RecordingGpsFilterTest {
         val resumed = filter.update(fix(12, 160f, 12f))!!
         assertEquals(0f, resumed.distanceMeters, 0f)
         assertFalse(resumed.recordPoint)
+        assertEquals(11_000L, resumed.gapMillis!!)
         assertEquals(0f, filter.update(fix(13, 172f, 12f))!!.distanceMeters, 0f)
         assertEquals(24f, filter.update(fix(14, 184f, 12f))!!.distanceMeters, 0.001f)
     }
@@ -175,6 +177,45 @@ class RecordingGpsFilterTest {
         val filter = newFilter()
         assertTrue(filter.update(fix(1, 0f, 0f, accuracy = 0f))!!.recordPoint)
         assertEquals(0f, filter.update(fix(2, 0f, 0f, accuracy = 0f))!!.distanceMeters, 0f)
+    }
+
+    @Test
+    fun marksOnlyUnrecordedGapsEstimatedAtOneHundredMetersOrMore() {
+        for ((seconds, speed, expected) in listOf(
+            Triple(3, 40f, null),
+            Triple(4, 25f, null),
+            Triple(5, 25f, null),
+            Triple(6, 16f, null),
+            Triple(6, 20f, 6000L),
+            Triple(7, 0f, null),
+            Triple(10, 10f, 10_000L),
+        )) {
+            val filter = newFilter()
+            assertNull(filter.update(fix(1, 0f, speed))!!.gapMillis)
+            val resumed = filter.update(fix(seconds + 1, seconds * speed, speed))!!
+            assertEquals(expected, resumed.gapMillis)
+            if (expected != null) assertEquals(0f, resumed.distanceMeters, 0f)
+            assertNull(filter.update(fix(seconds + 2, (seconds + 1) * speed, speed))!!.gapMillis)
+        }
+    }
+
+    @Test
+    fun usesDisplacementDuringLongGapWhenNeitherFixHasSpeed() {
+        for (displacement in listOf(99f, 100f)) {
+            val filter = newFilter()
+            filter.update(fix(1, 0f, null))
+            val resumed = filter.update(fix(8, displacement, null))!!
+            assertEquals(if (displacement >= 100f) 7000L else null, resumed.gapMillis)
+            assertEquals(0f, resumed.distanceMeters, 0f)
+        }
+    }
+
+    @Test
+    fun detectsAnEntirePicketWithoutRecordedPointsInEitherDirection() {
+        assertTrue(skipsCompleteRecordingPicket(10_099.0, 10_200.0))
+        assertTrue(skipsCompleteRecordingPicket(10_200.0, 10_099.0))
+        assertFalse(skipsCompleteRecordingPicket(10_050.0, 10_150.0))
+        assertFalse(skipsCompleteRecordingPicket(10_150.0, 10_050.0))
     }
 
     private fun newFilter() = RecordingGpsFilter<Float> { first, second -> abs(first - second) }

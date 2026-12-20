@@ -1,6 +1,7 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.pantograph.add
 
 import android.os.Bundle
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.WarningEditorRoutes
 import androidx.fragment.app.Fragment
 import android.view.LayoutInflater
 import android.view.View
@@ -15,6 +16,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAd
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
 
 class AddPantographFragmentChet : Fragment() {
+    private lateinit var warningRoutes: WarningEditorRoutes
     private lateinit var binding: FragmentAddPantographChetBinding
     private lateinit var myDbManagerPantograph: MyDbManagerPantograph
 
@@ -37,6 +39,7 @@ class AddPantographFragmentChet : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        warningRoutes = WarningEditorRoutes(this, binding.warningEditorRouteButton, inForm = true)
         init(view)
         myDbManagerPantograph.openDb()
         closeAfterViewJobs(myDbManagerPantograph::closeDb)
@@ -53,6 +56,7 @@ class AddPantographFragmentChet : Fragment() {
         savePointFromEditor(
             WarningAddress(startKm, startPk),
             oddDirection = false,
+            newWarningRouteId = warningRoutes.routeForSave() ?: return,
             destination = R.id.action_addPantographFragmentChet_to_listPantographFragmentChet,
         ) { route ->
             myDbManagerPantograph.insertToDbPantographChet(startKm, startPk, warningRoute = route)

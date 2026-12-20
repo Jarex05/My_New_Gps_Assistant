@@ -1,6 +1,7 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.customField.add
 
 import android.os.Bundle
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.WarningEditorRoutes
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +24,7 @@ import kotlin.text.ifEmpty
 class AddCustomFieldFragmentNechet : Fragment() {
 
     private lateinit var myDbManagerCustomField: MyDbManagerCustomField
+    private lateinit var warningRoutes: WarningEditorRoutes
     private lateinit var binding: FragmentAddCustomFieldNechetBinding
     private lateinit var spinner: Spinner
 
@@ -65,6 +67,7 @@ class AddCustomFieldFragmentNechet : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        warningRoutes = WarningEditorRoutes(this, binding.warningEditorRouteButton, inForm = true)
         init(view)
         myDbManagerCustomField.openDb()
         closeAfterViewJobs(myDbManagerCustomField::closeDb)
@@ -83,6 +86,7 @@ class AddCustomFieldFragmentNechet : Fragment() {
         savePointFromEditor(
             WarningAddress(startKm, startPk),
             oddDirection = true,
+            newWarningRouteId = warningRoutes.routeForSave() ?: return,
             destination = R.id.action_addCustomFieldFragmentNechet_to_listCustomFieldFragmentNechet,
         ) { route ->
             myDbManagerCustomField.insertToDbCustomFieldNechet(startKm, startPk, customField, warningRoute = route)

@@ -2,6 +2,7 @@ package com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph
 
 import android.annotation.SuppressLint
 import com.mikhail_ryumkin_r.my_gps_assistant.db.PointSaveResult
+import com.mikhail_ryumkin_r.my_gps_assistant.db.PointWarningChanges
 import com.mikhail_ryumkin_r.my_gps_assistant.db.savePointWarning
 import android.content.ContentValues
 import android.content.Context
@@ -78,7 +79,7 @@ class MyDbManagerPantograph(context: Context) {
 
     fun deleteDbDataPantographChet(idPantographChet: Int){
         val selection = BaseColumns._ID + "=$idPantographChet"
-        db?.delete(MyDbNameClass.TABLE_NAME_PANTOGRAPH_CHET, selection, null)
+        if ((db?.delete(MyDbNameClass.TABLE_NAME_PANTOGRAPH_CHET, selection, null) ?: 0) > 0) PointWarningChanges.changed()
     }
 
     //---------------------------------------------------------------------------------------------------//
@@ -137,7 +138,7 @@ class MyDbManagerPantograph(context: Context) {
 
     fun deleteDbDataPantographNechet(idPantographNechet: Int){
         val selection = BaseColumns._ID + "=$idPantographNechet"
-        db?.delete(MyDbNameClass.TABLE_NAME_PANTOGRAPH_NECHET, selection, null)
+        if ((db?.delete(MyDbNameClass.TABLE_NAME_PANTOGRAPH_NECHET, selection, null) ?: 0) > 0) PointWarningChanges.changed()
     }
 
     //---------------------------------------------------------------------------------------------------//

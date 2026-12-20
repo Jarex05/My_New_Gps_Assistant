@@ -15,6 +15,18 @@ import org.junit.Test
 // # Кодекс: проверяем варианты отметок, направления, границы выборки и полноту таблицы.
 class Du61ParserTest {
     @Test
+    fun keepsIdenticalRowsUntilTheirRouteSectionsAreChosen() {
+        val row = Du61Row(1, "9 ПК 1 ПТ.1,2", "40", conditions = "ОПУСТИТЬ ТОКОПРИЕМНИК")
+        for (direction in Du61Direction.entries) {
+            val selection = Du61Parser.select(listOf(row, row, row), direction, 9..9, 40..40)
+            assertEquals(listOf(1, 2, 3), selection.matches.map { it.rowNumber })
+            assertEquals(listOf(1, 2, 3), selection.pantographs.map { it.rowNumber })
+            assertEquals(listOf(40, 40, 40), selection.matches.map { it.limit.speed })
+            assertEquals(List(3) { Du61Point(9, 1) }, selection.pantographs.map { it.point })
+        }
+    }
+
+    @Test
     fun parsesFullShortAndSinglePickets() {
         val limits = Du61Parser.select(
             listOf(
@@ -89,8 +101,8 @@ class Du61ParserTest {
     fun kilometerFilterIncludesIntersectingRangeAndKeepsOriginalEnds() {
         val warning = row("6907ПК10-6908ПК3 ПТ.2", "55")
         val selected = Du61Parser.select(listOf(warning, warning), Du61Direction.EVEN, 6908..7209, 1..55)
-        assertEquals(1, selected.matches.size)
-        assertEquals(Du61Point(6907, 10), selected.matches.single().limit.start)
+        assertEquals(listOf(1, 2), selected.matches.map { it.rowNumber })
+        assertTrue(selected.matches.all { it.limit.start == Du61Point(6907, 10) })
         assertTrue(Du61Parser.select(listOf(warning), Du61Direction.EVEN, 6909..7209, 1..55).matches.isEmpty())
     }
 
@@ -133,8 +145,8 @@ class Du61ParserTest {
         )
         val selectedOdd = Du61Parser.select(rows, Du61Direction.ODD, 6941..6942, 25..25)
         assertTrue(selectedOdd.matches.isEmpty())
-        assertEquals(listOf(Du61Point(6942, 2)), selectedOdd.pantographs.map { it.point })
-        assertEquals(7, selectedOdd.pantographs.single().source.page)
+        assertEquals(List(2) { Du61Point(6942, 2) }, selectedOdd.pantographs.map { it.point })
+        assertTrue(selectedOdd.pantographs.all { it.source.page == 7 })
         val selectedEven = Du61Parser.select(rows, Du61Direction.EVEN, 6942..6942, 40..40)
         assertEquals(listOf(Du61Point(6942, 3)), selectedEven.pantographs.map { it.point })
         assertTrue(Du61Parser.select(rows, Du61Direction.ODD, 6941..6941, 25..25).pantographs.isEmpty())

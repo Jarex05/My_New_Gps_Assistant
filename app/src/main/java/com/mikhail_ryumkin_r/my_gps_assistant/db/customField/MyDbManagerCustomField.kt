@@ -2,6 +2,7 @@ package com.mikhail_ryumkin_r.my_gps_assistant.db.customField
 
 import android.annotation.SuppressLint
 import com.mikhail_ryumkin_r.my_gps_assistant.db.PointSaveResult
+import com.mikhail_ryumkin_r.my_gps_assistant.db.PointWarningChanges
 import com.mikhail_ryumkin_r.my_gps_assistant.db.savePointWarning
 import android.content.ContentValues
 import android.content.Context
@@ -80,7 +81,7 @@ class MyDbManagerCustomField(context: Context) {
 
     fun deleteDbDataCustomFieldChet(idCustomFieldChet: Int){
         val selection = BaseColumns._ID + "=$idCustomFieldChet"
-        db?.delete(MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_CHET, selection, null)
+        if ((db?.delete(MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_CHET, selection, null) ?: 0) > 0) PointWarningChanges.changed()
     }
 
     //---------------------------------------------------------------------------------------------------//
@@ -141,7 +142,7 @@ class MyDbManagerCustomField(context: Context) {
 
     fun deleteDbDataCustomFieldNechet(idCustomFieldNechet: Int){
         val selection = BaseColumns._ID + "=$idCustomFieldNechet"
-        db?.delete(MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_NECHET, selection, null)
+        if ((db?.delete(MyDbNameClass.TABLE_NAME_CUSTOM_FIELD_NECHET, selection, null) ?: 0) > 0) PointWarningChanges.changed()
     }
 
     //---------------------------------------------------------------------------------------------------//

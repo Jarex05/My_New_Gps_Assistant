@@ -14,6 +14,14 @@
     tools:context=".fragments.chet.customField.add.AddCustomFieldFragmentChet">
 
     <!-- # Кодекс: поля расположены компактными строками, а кнопки закреплены снизу. -->
+    <Button
+        android:id="@+id/warning_editor_route_button"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:text="@string/warning_editor_choose_route"
+        android:textAllCaps="false" />
+
     <TextView
         android:id="@+id/textView15"
         android:layout_width="match_parent"

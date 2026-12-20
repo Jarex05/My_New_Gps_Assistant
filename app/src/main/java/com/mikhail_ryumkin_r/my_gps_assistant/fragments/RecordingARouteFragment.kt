@@ -23,7 +23,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
@@ -216,7 +215,7 @@ class RecordingARouteFragment : Fragment() {
         checkServiceStateRecording()
         registerLocReceiverRecording()
         locationUpdateRecording()
-        if (!isServiceRunningRecording) showDraft(recovered = true)
+        if (!isServiceRunningRecording && !MyLocationServiceRecording.isStartingRecording) showDraft(recovered = true)
 
         switchRecording.setOnClickListener {
             val isOdd = switchRecording.isChecked
@@ -318,7 +317,9 @@ class RecordingARouteFragment : Fragment() {
 
     private fun startStopServiceRecording() {
         if (saveTrackDialog?.isShowing == true) return
-        if (!isServiceRunningRecording && !MyLocationServiceRecording.isRunningRecording){
+        if (!isServiceRunningRecording && !MyLocationServiceRecording.isRunningRecording &&
+            !MyLocationServiceRecording.isStartingRecording
+        ) {
             if (!draftChecked) {
                 showDraft(recovered = true)
                 return
@@ -331,24 +332,29 @@ class RecordingARouteFragment : Fragment() {
                 showToast(getString(R.string.gps_start_failed))
                 return
             }
-            isServiceRunningRecording = true
-            startLocServiceRecording()
+            showGpsConnecting()
         } else stopRecordingAndShowDraft()
     }
 
     private fun stopRecordingAndShowDraft() {
         MyLocationServiceRecording.stopRecording(requireContext())
+        resetRecordingControls()
+        showDraft(recovered = false)
+    }
+
+    private fun resetRecordingControls() {
         isServiceRunningRecording = false
-        switchRecording.isGone = switchRecording.isVisible
-        binding.mapRecording.isVisible = binding.mapRecording.isGone
-        binding.fCenterRecording.isVisible = binding.fCenterRecording.isGone
+        switchRecording.isVisible = true
+        binding.mapRecording.isVisible = false
+        binding.fCenterRecording.isVisible = false
+        binding.recordingGpsConnecting.isVisible = false
         binding.recordingReadouts.isVisible = false
-        binding.savePlus.isVisible = binding.savePlus.isGone
-        binding.saveMinus.isVisible = binding.saveMinus.isGone
-        binding.tvKmPkRecording.isVisible = binding.tvKmPkRecording.isGone
+        binding.savePlus.isVisible = false
+        binding.saveMinus.isVisible = false
+        binding.tvKmPkRecording.isVisible = false
         releaseRecordingPreview()
         binding.fStartStopRecording.setImageResource(R.drawable.is_play_recording)
-        showDraft(recovered = false)
+        binding.fStartStopRecording.contentDescription = getString(R.string.recording_start_button)
     }
 
     private fun releaseRecordingPreview() {
@@ -363,6 +369,7 @@ class RecordingARouteFragment : Fragment() {
         binding.fStartStopRecording.isEnabled = false
         viewLifecycleOwner.lifecycleScope.launch {
             try {
+                MyLocationServiceRecording.awaitRecordingStop()
                 val status = store.status()
                 val meters = status.lastMeters
                 if (status.incomplete) showToast(getString(R.string.recording_draft_write_failed))
@@ -376,6 +383,7 @@ class RecordingARouteFragment : Fragment() {
                     context = requireContext(),
                     scope = viewLifecycleOwner.lifecycleScope,
                     distance = recordingDistanceKm(meters),
+                    gaps = status.gaps,
                     recovered = recovered,
                     onDismiss = {
                         saveTrackDialog = null
@@ -396,19 +404,32 @@ class RecordingARouteFragment : Fragment() {
     }
 
     private fun checkServiceStateRecording(){
-        isServiceRunningRecording = MyLocationServiceRecording.isRunningRecording ||
-            MyLocationServiceRecording.launcher.starting
         switchRecording = binding.switch1Recording
-        if (isServiceRunningRecording){
-            binding.fStartStopRecording.setImageResource(R.drawable.is_stop_recording)
-            switchRecording.isVisible = switchRecording.isGone
-            binding.mapRecording.isGone = binding.mapRecording.isVisible
-            binding.fCenterRecording.isGone = binding.fCenterRecording.isVisible
-            binding.recordingReadouts.isVisible = true
-            binding.savePlus.isGone = binding.savePlus.isVisible
-            binding.saveMinus.isGone = binding.saveMinus.isVisible
-            binding.tvKmPkRecording.isGone = binding.tvKmPkRecording.isVisible
+        isServiceRunningRecording = MyLocationServiceRecording.isRunningRecording
+        when {
+            isServiceRunningRecording -> showActiveRecording()
+            MyLocationServiceRecording.isStartingRecording -> showGpsConnecting()
         }
+    }
+
+    private fun showGpsConnecting() {
+        switchRecording.isVisible = false
+        binding.recordingGpsConnecting.isVisible = true
+        binding.fStartStopRecording.setImageResource(R.drawable.is_stop_recording)
+        binding.fStartStopRecording.contentDescription = getString(android.R.string.cancel)
+    }
+
+    private fun showActiveRecording() {
+        binding.recordingGpsConnecting.isVisible = false
+        binding.fStartStopRecording.setImageResource(R.drawable.is_stop_recording)
+        binding.fStartStopRecording.contentDescription = getString(R.string.recording_stop_button)
+        switchRecording.isVisible = false
+        binding.mapRecording.isVisible = true
+        binding.fCenterRecording.isVisible = true
+        binding.recordingReadouts.isVisible = true
+        binding.savePlus.isVisible = true
+        binding.saveMinus.isVisible = true
+        binding.tvKmPkRecording.isVisible = true
     }
 
     @SuppressLint("ObsoleteSdkInt")
@@ -420,14 +441,7 @@ class RecordingARouteFragment : Fragment() {
         binding.tvDistanceRecording.text = getString(R.string.recording_distance, "—")
         binding.tvSpeedRecording.text = getString(R.string.recording_speed, "—")
         binding.tvSpeedRecording.contentDescription = getString(R.string.navigation_gps_waiting)
-        binding.fStartStopRecording.setImageResource(R.drawable.is_stop_recording)
-        switchRecording.isVisible = switchRecording.isGone
-        binding.mapRecording.isGone = binding.mapRecording.isVisible
-        binding.fCenterRecording.isGone = binding.fCenterRecording.isVisible
-        binding.recordingReadouts.isVisible = true
-        binding.savePlus.isGone = binding.savePlus.isVisible
-        binding.saveMinus.isGone = binding.saveMinus.isVisible
-        binding.tvKmPkRecording.isGone = binding.tvKmPkRecording.isVisible
+        showActiveRecording()
     }
 
     override fun onResume() {
@@ -444,6 +458,22 @@ class RecordingARouteFragment : Fragment() {
 
     private val receiverRecording = object : BroadcastReceiver(){
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == MyLocationServiceRecording.RECORDING_STARTED) {
+                if (!isServiceRunningRecording && MyLocationServiceRecording.isRunningRecording) {
+                    isServiceRunningRecording = true
+                    startLocServiceRecording()
+                }
+                return
+            }
+            if (intent?.action == MyLocationServiceRecording.RECORDING_START_FAILED) {
+                if (!MyLocationServiceRecording.isStartingRecording && !MyLocationServiceRecording.isRunningRecording &&
+                    binding.recordingGpsConnecting.isVisible
+                ) {
+                    resetRecordingControls()
+                    showDraft(recovered = true)
+                }
+                return
+            }
             if (isServiceRunningRecording && intent?.action == MyLocationServiceRecording.RECORDING_DRAFT_WRITE_FAILED) {
                 stopRecordingAndShowDraft()
                 return
@@ -457,6 +487,8 @@ class RecordingARouteFragment : Fragment() {
 
     private fun registerLocReceiverRecording(){
         val locFilter = IntentFilter(MyLocationServiceRecording.LOC_MODEL_INTENT_RECORDING).apply {
+            addAction(MyLocationServiceRecording.RECORDING_STARTED)
+            addAction(MyLocationServiceRecording.RECORDING_START_FAILED)
             addAction(MyLocationServiceRecording.RECORDING_DRAFT_WRITE_FAILED)
         }
         LocalBroadcastManager.getInstance(activity as AppCompatActivity)

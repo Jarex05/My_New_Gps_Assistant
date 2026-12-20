@@ -11,21 +11,26 @@ import androidx.navigation.findNavController
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.applyWarningCardTextColor
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemLimitationsNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
+import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.warningRouteLabel
 import java.util.Locale
 
 class AdapterLimitationsNechet(listMain: ArrayList<ListItemLimitationsNechet>, private var listLimitationsFragmentNechet: ListLimitationsFragmentNechet) : RecyclerView.Adapter<AdapterLimitationsNechet.MyViewHolder>() {
     private var listArray = listMain
+    private var routeLabels = emptyMap<WarningRouteBinding?, String>()
 
     class MyViewHolder(view: View, context: ListLimitationsFragmentNechet) : RecyclerView.ViewHolder(view) {
         private val binding = ItemLimitationsNechetBinding.bind(view)
 
         @SuppressLint("UseKtx")
-        fun setData(item: ListItemLimitationsNechet) = with(binding){
+        fun setData(item: ListItemLimitationsNechet, routeLabel: String) = with(binding) {
+            warningRouteLabel.text = routeLabel
             // # Кодекс: используем цифровой формат маршрутных отметок.
             kmStartItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.startNechet)
             pkStartItemLimitationsNechet.text = String.format(Locale.ROOT, "%d", item.picketStartNechet)
@@ -46,6 +51,7 @@ class AdapterLimitationsNechet(listMain: ArrayList<ListItemLimitationsNechet>, p
                         .getString("color_limitation_key", "#FF009EDA")))
             }
 
+            idItemLayoutLimitationsNechet.applyWarningCardTextColor()
             idItemLayoutLimitationsNechet.onEditorClick(R.id.listLimitationsFragmentNechet) {
                 val action = ListLimitationsFragmentNechetDirections.actionListLimitationsFragmentNechetToUpdateLimitationsFragmentNechet(item)
                 idItemLayoutLimitationsNechet.findNavController().navigate(action)
@@ -62,12 +68,20 @@ class AdapterLimitationsNechet(listMain: ArrayList<ListItemLimitationsNechet>, p
         return listArray.size
     }
 
+    internal fun positionOf(rowId: Long): Int = listArray.indexOfFirst { it.idNechet.toLong() == rowId }
+
     override fun onBindViewHolder(holder: MyViewHolder, position: Int) {
-        holder.setData(listArray[position])
+        val item = listArray[position]
+        val label = routeLabels[item.warningRoute] ?: holder.itemView.context.warningRouteLabel(item.warningRoute, null)
+        holder.setData(item, label)
     }
 
     @SuppressLint("NotifyDataSetChanged")
-    fun updateLimitationsNechet(listItems: List<ListItemLimitationsNechet>){
+    fun updateLimitationsNechet(
+        listItems: List<ListItemLimitationsNechet>,
+        labels: Map<WarningRouteBinding?, String>,
+    ) {
+        routeLabels = labels
         listArray.clear()
         listArray.addAll(listItems)
         listArray.sortBy { it.speedNechet }

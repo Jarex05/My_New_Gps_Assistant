@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.viewModels
 import androidx.appcompat.app.ActionBarDrawerToggle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.GravityCompat
@@ -29,6 +30,8 @@ import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.commit
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MyLocationService
+import com.mikhail_ryumkin_r.my_gps_assistant.mainViewModels.MainViewModel
 import com.google.android.material.navigation.NavigationView
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ActivityMainBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.BackgroundWorkGuideFragment
@@ -55,6 +58,9 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelectedListener {
 
     private lateinit var binding: ActivityMainBinding
+    private val model: MainViewModel by viewModels {
+        MainViewModel.ViewModelFactory((application as MainApp).database)
+    }
     private var startupJob: Job? = null
     internal var isStartupReady = false
         private set
@@ -111,7 +117,9 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
         binding.startupDiagnostic.isVisible = false
         startupJob = lifecycleScope.launch {
             try {
-                (application as MainApp).prepareStartup()
+                val app = application as MainApp
+                app.prepareStartup()
+                model.restoreNavigationTrack { MyLocationService.savedNavigationRouteId(app) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -173,6 +181,7 @@ class MainActivity : AppCompatActivity(), NavigationView.OnNavigationItemSelecte
     }
 
     internal fun showRoutesForCatalogImport(asset: String) {
+        if (model.routeImporter.rejectIfBusy(this)) return
         binding.bottomNavigation.menu.findItem(R.id.bottom_route).isChecked = true
         openFragment(RoutesFragment.newInstance(asset))
     }

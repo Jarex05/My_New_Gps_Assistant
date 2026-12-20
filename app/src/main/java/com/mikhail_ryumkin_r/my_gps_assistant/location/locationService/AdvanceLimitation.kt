@@ -4,6 +4,40 @@ internal const val TEMPORARY_LIMITS_COMPLETION_PHRASE = "Временные ог
 
 internal fun useTwoKilometerOpening(metersAhead: Float): Boolean = metersAhead > 1900f
 
+internal data class AdvanceNotice(
+    val id: Int,
+    val limitation: AdvanceLimitation,
+    val routeRevision: Long,
+    val startsSharedPoint: Boolean = false,
+)
+
+internal fun releaseUnfinishedAdvanceAnnouncements(
+    announced: MutableMap<Pair<Boolean, Int>, AdvanceLimitation>,
+    queued: Iterable<AdvanceNotice>,
+    interrupted: AdvanceNotice?,
+) {
+    for (notice in queued) announced.remove(notice.limitation.oddDirection to notice.id, notice.limitation)
+    if (interrupted != null) {
+        announced.remove(interrupted.limitation.oddDirection to interrupted.id, interrupted.limitation)
+    }
+}
+
+// Keep one playback entry for identical ranges, preserving temporary completion.
+internal fun <T, K> List<T>.mergeMatchingSpeedWarnings(
+    rangeAndSpeed: (T) -> K,
+    isTemporary: (T) -> Boolean,
+): List<T> {
+    val warnings = linkedMapOf<K, T>()
+    for (item in this) {
+        val key = rangeAndSpeed(item)
+        val existing = warnings[key]
+        if (existing == null || (!isTemporary(existing) && isTemporary(item))) {
+            warnings[key] = item
+        }
+    }
+    return warnings.values.toList()
+}
+
 internal data class AdvanceSpeechParts(
     val speed: String,
     val section: String,

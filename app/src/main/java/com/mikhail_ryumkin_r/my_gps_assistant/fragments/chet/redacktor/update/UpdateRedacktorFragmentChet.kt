@@ -12,6 +12,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateRedacktorChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.MyDbManagerRedacktor
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.redacktorValidationError
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.watchRedacktorCorrection
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import java.util.Locale
 
@@ -45,6 +46,8 @@ class UpdateRedacktorFragmentChet : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        binding.updateMinusRedacktorChet.watchRedacktorCorrection()
+        binding.updatePlusRedacktorChet.watchRedacktorCorrection()
         init(view)
     }
 

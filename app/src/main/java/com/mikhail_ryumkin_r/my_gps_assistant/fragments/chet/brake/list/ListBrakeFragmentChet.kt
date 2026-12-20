@@ -1,11 +1,11 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.brake.list
 
 import android.os.Bundle
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.WarningEditorRoutes
 import androidx.fragment.app.Fragment
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -15,10 +15,13 @@ import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentListBrakeChetB
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
 import androidx.lifecycle.lifecycleScope
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.loadWarningRouteLabels
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.revealSavedWarning
 import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
 class ListBrakeFragmentChet : Fragment() {
+    private lateinit var warningRoutes: WarningEditorRoutes
     private lateinit var binding: FragmentListBrakeChetBinding
     private lateinit var myDbManagerBrake: MyDbManagerBrake
     private val adapterBrakeChet = AdapterBrakeChet(ArrayList(), this)
@@ -31,7 +34,7 @@ class ListBrakeFragmentChet : Fragment() {
         binding = FragmentListBrakeChetBinding.inflate(inflater, container, false)
 
         binding.fbAddBrakeChet.onEditorClick(R.id.listBrakeFragmentChet) {
-            findNavController().navigate(R.id.action_listBrakeFragmentChet_to_addBrakeFragmentChet)
+            warningRoutes.openForm(R.id.action_listBrakeFragmentChet_to_addBrakeFragmentChet)
         }
 
         return binding.root
@@ -39,6 +42,7 @@ class ListBrakeFragmentChet : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        warningRoutes = WarningEditorRoutes(this, binding.warningEditorRouteButton)
         init(view)
         myDbManagerBrake.openDb()
         closeAfterViewJobs(myDbManagerBrake::closeDb)
@@ -59,7 +63,9 @@ class ListBrakeFragmentChet : Fragment() {
 
     private fun fillAdapter() {
         viewLifecycleOwner.lifecycleScope.launch {
-            adapterBrakeChet.updateBrakeChet(myDbManagerBrake.readDbDataBrakeChet())
+            val rows = myDbManagerBrake.readDbDataBrakeChet()
+            adapterBrakeChet.updateBrakeChet(rows, requireContext().loadWarningRouteLabels(rows.map { it.warningRoute }))
+            revealSavedWarning(binding.rcBrakeChet, adapterBrakeChet::positionOf)
         }
     }
 

@@ -7,27 +7,33 @@ import android.view.ViewGroup
 import androidx.navigation.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.applyWarningCardTextColor
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemCustomFieldNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.ListItemCustomFieldNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
+import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.warningRouteLabel
 import java.util.Locale
 
 @Suppress("DEPRECATION")
 class AdapterCustomFieldNechet(listMain: ArrayList<ListItemCustomFieldNechet>, listCustomFieldFragmentNechet: ListCustomFieldFragmentNechet) : RecyclerView.Adapter<AdapterCustomFieldNechet.MyViewHolder>() {
     private var listArray = listMain
+    private var routeLabels = emptyMap<WarningRouteBinding?, String>()
     private var listCustomFieldFragment = listCustomFieldFragmentNechet
 
     class MyViewHolder(view: View, context: ListCustomFieldFragmentNechet) : RecyclerView.ViewHolder(view) {
         private val binding = ItemCustomFieldNechetBinding.bind(view)
 
         @SuppressLint("UseKtx")
-        fun setData(item: ListItemCustomFieldNechet) = with(binding){
+        fun setData(item: ListItemCustomFieldNechet, routeLabel: String) = with(binding) {
+            warningRouteLabel.text = routeLabel
             // # Кодекс: используем цифровой формат маршрутных отметок.
             kmStartItemCustomFieldNechet.text = String.format(Locale.ROOT, "%d", item.startNechetCustom)
             pkStartItemCustomFieldNechet.text = String.format(Locale.ROOT, "%d", item.picketStartNechetCustom)
             tvCustomFieldNechet.text = item.fieldNechetCustom
 
+            idItemLayoutCustomFieldNechet.applyWarningCardTextColor()
             idItemLayoutCustomFieldNechet.onEditorClick(R.id.listCustomFieldFragmentNechet) {
                 val action = ListCustomFieldFragmentNechetDirections.actionListCustomFieldFragmentNechetToUpdateCustomFieldFragmentNechet(item)
                 idItemLayoutCustomFieldNechet.findNavController().navigate(action)
@@ -44,12 +50,20 @@ class AdapterCustomFieldNechet(listMain: ArrayList<ListItemCustomFieldNechet>, l
         return listArray.size
     }
 
+    internal fun positionOf(rowId: Long): Int = listArray.indexOfFirst { it.idNechetCustom.toLong() == rowId }
+
     override fun onBindViewHolder(holder: MyViewHolder, position: Int) {
-        holder.setData(listArray[position])
+        val item = listArray[position]
+        val label = routeLabels[item.warningRoute] ?: holder.itemView.context.warningRouteLabel(item.warningRoute, null)
+        holder.setData(item, label)
     }
 
     @SuppressLint("NotifyDataSetChanged")
-    fun updateCustomFieldNechet(listItems: List<ListItemCustomFieldNechet>){
+    fun updateCustomFieldNechet(
+        listItems: List<ListItemCustomFieldNechet>,
+        labels: Map<WarningRouteBinding?, String>,
+    ) {
+        routeLabels = labels
         listArray.clear()
         listArray.addAll(listItems)
         listArray.sortByDescending { it.picketStartNechetCustom }

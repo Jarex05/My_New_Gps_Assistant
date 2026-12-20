@@ -9,15 +9,19 @@ import androidx.navigation.findNavController
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mikhail_ryumkin_r.my_gps_assistant.R
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.applyWarningCardTextColor
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemBrakeNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.ListItemBrakeNechet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.brake.MyDbManagerBrake
+import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.warningRouteLabel
 import java.util.Locale
 
 @Suppress("DEPRECATION")
 class AdapterBrakeNechet(listMain: ArrayList<ListItemBrakeNechet>, listBrakeFragmentNechet: ListBrakeFragmentNechet) : RecyclerView.Adapter<AdapterBrakeNechet.MyViewHolder>() {
     private var listArray = listMain
+    private var routeLabels = emptyMap<WarningRouteBinding?, String>()
 
     private var listBrakeFragment = listBrakeFragmentNechet
 
@@ -25,7 +29,8 @@ class AdapterBrakeNechet(listMain: ArrayList<ListItemBrakeNechet>, listBrakeFrag
         private val binding = ItemBrakeNechetBinding.bind(view)
 
         @SuppressLint("UseKtx")
-        fun setData(item: ListItemBrakeNechet) = with(binding){
+        fun setData(item: ListItemBrakeNechet, routeLabel: String) = with(binding) {
+            warningRouteLabel.text = routeLabel
             // # Кодекс: используем цифровой формат маршрутных отметок.
             kmStartItemBrakeNechet.text = String.format(Locale.ROOT, "%d", item.startNechet)
             pkStartItemBrakeNechet.text = String.format(Locale.ROOT, "%d", item.picketStartNechet)
@@ -41,6 +46,7 @@ class AdapterBrakeNechet(listMain: ArrayList<ListItemBrakeNechet>, listBrakeFrag
                         .getString("color_brake_key", "#FF009EDA")))
             }
 
+            idItemLayoutBrakeNechet.applyWarningCardTextColor()
             idItemLayoutBrakeNechet.onEditorClick(R.id.listBrakeFragmentNechet) {
                 val action = ListBrakeFragmentNechetDirections.actionListBrakeFragmentNechetToUpdateBrakeFragmentNechet(item)
                 idItemLayoutBrakeNechet.findNavController().navigate(action)
@@ -57,12 +63,20 @@ class AdapterBrakeNechet(listMain: ArrayList<ListItemBrakeNechet>, listBrakeFrag
         return listArray.size
     }
 
+    internal fun positionOf(rowId: Long): Int = listArray.indexOfFirst { it.idNechet.toLong() == rowId }
+
     override fun onBindViewHolder(holder: MyViewHolder, position: Int) {
-        holder.setData(listArray[position])
+        val item = listArray[position]
+        val label = routeLabels[item.warningRoute] ?: holder.itemView.context.warningRouteLabel(item.warningRoute, null)
+        holder.setData(item, label)
     }
 
     @SuppressLint("NotifyDataSetChanged")
-    fun updateBrakeNechet(listItems: List<ListItemBrakeNechet>){
+    fun updateBrakeNechet(
+        listItems: List<ListItemBrakeNechet>,
+        labels: Map<WarningRouteBinding?, String>,
+    ) {
+        routeLabels = labels
         listArray.clear()
         listArray.addAll(listItems)
         listArray.sortByDescending { it.picketStartNechet }

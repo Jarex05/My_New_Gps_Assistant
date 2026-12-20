@@ -1,0 +1,9 @@
+<resources>
+    <style name="Du61PresetAction">
+        <item name="android:background">@drawable/du61_button_background</item>
+        <item name="android:textColor">@color/du61_preview_text</item>
+        <item name="android:backgroundTint">@null</item>
+        <item name="backgroundTint">@null</item>
+    </style>
+    <style name="Du61OtherAction" parent="Du61PresetAction" />
+</resources>

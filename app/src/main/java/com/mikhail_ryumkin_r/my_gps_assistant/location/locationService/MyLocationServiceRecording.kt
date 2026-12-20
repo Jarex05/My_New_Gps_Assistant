@@ -38,10 +38,14 @@ import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationMod
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.MainApp
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.RecordingDraftPoint
+import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.RecordingDraftGap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.osmdroid.util.GeoPoint
@@ -49,15 +53,12 @@ import org.osmdroid.util.GeoPoint
 @Suppress("DEPRECATION")
 class MyLocationServiceRecording : Service() {
     private val draft by lazy { (application as MainApp).recordingDraft }
-    private var distance1Recording: Float = 0.0f
-    private var distance2Recording: Float = 0.0f
-    private var distance3Recording: Float = 0.0f
-
-    private var isRedacktorMinusChet = true
-    private var isRedacktorPlusChet = true
-
-    private var isRedaktorMinusNechet = true
-    private var isRedaktorPlusNechet = true
+    private var distance1Recording: Double = 0.0
+    private var distance2Recording: Double = 0.0
+    private val recordingCorrection = RecordingMileageCorrection()
+    private var lastRecordedMileage: Double? = null
+    private var lastRecordedFixNanos: Long? = null
+    private var gapMarkedSinceLastPoint = false
     private lateinit var geoPointsList: ArrayList<GeoPoint>
 
     var kmDistance: Int = 0
@@ -71,11 +72,14 @@ class MyLocationServiceRecording : Service() {
     private lateinit var locProviderRecording: FusedLocationProviderClient
     private lateinit var locRequestRecording: LocationRequest
     private val recordingScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var titleStartRedacktor: Int = 0
-    private var piketStartRedacktor: Int = 0
-    private var faktNachKmRedacktor: Int = 0
-    private var piketNachKmRedacktor: Int = 0
+    private val recordingEvents = Channel<RecordingEvent>(64)
+    private lateinit var recordingWorker: Job
+    private var requestingGps = false
 
+    private sealed interface RecordingEvent {
+        data class Fix(val location: Location, val update: RecordingGpsFilter.Update) : RecordingEvent
+        data class Correction(val meters: Float) : RecordingEvent
+    }
     override fun onBind(intent: Intent?): IBinder? {
         return null
     }
@@ -84,8 +88,7 @@ class MyLocationServiceRecording : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == LOC_MODEL_INTENT_FRAGMENT_PLUS){
                 val fragmentModelPlus = intent.getSerializableExtra(LOC_MODEL_INTENT_FRAGMENT_PLUS) as FragmentModelPlus
-                distance1Recording += fragmentModelPlus.savePlus
-                Log.d("MyLog30", "savePlus: $distance1Recording")
+                enqueueRecordingEvent(RecordingEvent.Correction(fragmentModelPlus.savePlus))
             }
         }
     }
@@ -100,8 +103,7 @@ class MyLocationServiceRecording : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == LOC_MODEL_INTENT_FRAGMENT_MINUS){
                 val fragmentModelMinus = intent.getSerializableExtra(LOC_MODEL_INTENT_FRAGMENT_MINUS) as FragmentModelMinus
-                distance1Recording -= fragmentModelMinus.saveMinus
-                Log.d("MyLog30", "saveMinus: $distance1Recording")
+                enqueueRecordingEvent(RecordingEvent.Correction(-fragmentModelMinus.saveMinus))
             }
         }
     }
@@ -120,24 +122,60 @@ class MyLocationServiceRecording : Service() {
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
-            if (isRunningRecording) return START_NOT_STICKY
+            if (isRunningRecording || requestingGps) return START_NOT_STICKY
+            requestingGps = true
+            activeRecording = this
             startLocationUpdatesRecording()
         } catch (e: SecurityException) {
-            return rejectRecording(startId, e)
+            rejectRecording(e)
         } catch (e: IllegalStateException) {
-            return rejectRecording(startId, e)
+            rejectRecording(e)
         }
-        distance1Recording = SharedPref.Companion.getValueKmAddd(baseContext).toFloat()
-        distance2Recording = SharedPref.Companion.getValueKmAddd(baseContext).toFloat()
-        distance3Recording = SharedPref.Companion.getValueKmAddd(baseContext).toFloat()
-        isRunningRecording = true
         return START_NOT_STICKY
     }
 
-    private fun rejectRecording(startId: Int, error: RuntimeException): Int {
+    private fun beginRecording() {
+        startNotificationRecording(connected = true)
+        requestingGps = false
+        distance1Recording = SharedPref.Companion.getValueKmAddd(baseContext).toDouble()
+        distance2Recording = SharedPref.Companion.getValueKmAddd(baseContext).toDouble()
+        isRunningRecording = true
+        recordingWorker = recordingScope.launch {
+            try {
+                for (event in recordingEvents) {
+                    when (event) {
+                        is RecordingEvent.Fix -> processRecordingFix(event.location, event.update)
+                        is RecordingEvent.Correction -> {
+                            distance1Recording += event.meters
+                            distance2Recording = distance1Recording
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("RouteRecording", "Не удалось обработать точку записи", e)
+                recordingEvents.cancel()
+                reportRecordingFailure()
+            }
+        }
+        LocalBroadcastManager.getInstance(applicationContext).sendBroadcast(Intent(RECORDING_STARTED))
+    }
+
+    private fun rejectRecording(error: Exception?) {
         Log.w("RouteRecording", "Не удалось запустить запись", error)
-        stopSelf(startId)
-        return START_NOT_STICKY
+        requestingGps = false
+        if (activeRecording === this) activeRecording = null
+        stopSelf()
+        notifyRecordingStartFailed()
+    }
+
+    private fun notifyRecordingStartFailed() {
+        val message = if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) R.string.navigation_gps_no_permission else R.string.gps_start_failed
+        android.widget.Toast.makeText(applicationContext, message, android.widget.Toast.LENGTH_LONG).show()
+        LocalBroadcastManager.getInstance(applicationContext).sendBroadcast(Intent(RECORDING_START_FAILED))
     }
 
     override fun onCreate() {
@@ -150,15 +188,32 @@ class MyLocationServiceRecording : Service() {
     }
 
     override fun onDestroy() {
+        val interruptedConnection = requestingGps
+        requestingGps = false
         isRunningRecording = false
         val broadcasts = LocalBroadcastManager.getInstance(this)
         broadcasts.unregisterReceiver(receiverPlus)
         broadcasts.unregisterReceiver(receiverMinus)
+        if (activeRecording === this) activeRecording = null
+        recordingEvents.cancel()
         recordingScope.cancel()
         locProviderRecording.removeLocationUpdates(locCallbackRecording)
         // The draft stays in Room when the service releases the map preview.
         geoPointsList = arrayListOf()
+        if (interruptedConnection) notifyRecordingStartFailed()
         super.onDestroy()
+    }
+
+    private fun enqueueRecordingEvent(event: RecordingEvent) {
+        if (isRunningRecording && recordingEvents.trySend(event).isFailure) reportRecordingFailure()
+    }
+
+    private fun reportRecordingFailure() {
+        stopRecording(this)
+        android.widget.Toast.makeText(applicationContext, R.string.recording_draft_write_failed,
+            android.widget.Toast.LENGTH_LONG).show()
+        LocalBroadcastManager.getInstance(applicationContext)
+            .sendBroadcast(Intent(RECORDING_DRAFT_WRITE_FAILED))
     }
 
     private val locCallbackRecording = object : LocationCallback() {
@@ -186,1153 +241,68 @@ class MyLocationServiceRecording : Service() {
                     speedAccuracyMetersPerSecond = speedAccuracy
                 )
             )
-            if (update != null) {
-                if (update.distanceMeters > 0f) {
-
-                    val v = SharedPref.Companion.getValueRecording(baseContext)
-
-                    if (v != 0) {
-                        distance1Recording -= update.distanceMeters
-                        distance2Recording -= update.distanceMeters
-                        distance3Recording -= update.distanceMeters
-
-                        recordingScope.launch {
-                            calculationKmNechet()
-                        }
-
-                        recordingScope.launch {
-                            val dataListRedacktor = readRecordingCorrections { readDbDataRedacktorNechet() }
-                            for (item in dataListRedacktor){
-                                titleStartRedacktor = item.startNechet
-                                piketStartRedacktor = item.picketStartNechet
-
-                                // Начало расчёта начала отнимания или прибавления метража по киллометро
-
-                                var x = 9999999
-                                var kmx = 10000
-                                val pkx = 10
-                                while (x > 0){
-                                    x -= 1000
-                                    kmx -= 1
-
-                                    if (titleStartRedacktor == kmx && piketStartRedacktor == pkx){
-                                        faktNachKmRedacktor = x
-                                        piketNachKmRedacktor = pkx
-                                    }
-                                }
-
-                                var x1 = 9999899
-                                var kmx1 = 10000
-                                val pkx1 = 9
-                                while (x1 > 0){
-                                    x1 -= 1000
-                                    kmx1 -= 1
-
-                                    if (titleStartRedacktor == kmx1 && piketStartRedacktor == pkx1){
-                                        faktNachKmRedacktor = x1
-                                        piketNachKmRedacktor = pkx1
-                                    }
-                                }
-
-                                var x2 = 9999799
-                                var kmx2 = 10000
-                                val pkx2 = 8
-                                while (x2 > 0){
-                                    x2 -= 1000
-                                    kmx2 -= 1
-
-                                    if (titleStartRedacktor == kmx2 && piketStartRedacktor == pkx2){
-                                        faktNachKmRedacktor = x2
-                                        piketNachKmRedacktor = pkx2
-                                    }
-                                }
-
-                                var x3 = 9999699
-                                var kmx3 = 10000
-                                val pkx3 = 7
-                                while (x3 > 0){
-                                    x3 -= 1000
-                                    kmx3 -= 1
-
-                                    if (titleStartRedacktor == kmx3 && piketStartRedacktor == pkx3){
-                                        faktNachKmRedacktor = x3
-                                        piketNachKmRedacktor = pkx3
-                                    }
-                                }
-
-                                var x4 = 9999599
-                                var kmx4 = 10000
-                                val pkx4 = 6
-                                while (x4 > 0){
-                                    x4 -= 1000
-                                    kmx4 -= 1
-
-                                    if (titleStartRedacktor == kmx4 && piketStartRedacktor == pkx4){
-                                        faktNachKmRedacktor = x4
-                                        piketNachKmRedacktor = pkx4
-                                    }
-                                }
-
-                                var x5 = 9999499
-                                var kmx5 = 10000
-                                val pkx5 = 5
-                                while (x5 > 0){
-                                    x5 -= 1000
-                                    kmx5 -= 1
-
-                                    if (titleStartRedacktor == kmx5 && piketStartRedacktor == pkx5){
-                                        faktNachKmRedacktor = x5
-                                        piketNachKmRedacktor = pkx5
-                                    }
-                                }
-
-                                var x6 = 9999399
-                                var kmx6 = 10000
-                                val pkx6 = 4
-                                while (x6 > 0){
-                                    x6 -= 1000
-                                    kmx6 -= 1
-
-                                    if (titleStartRedacktor == kmx6 && piketStartRedacktor == pkx6){
-                                        faktNachKmRedacktor = x6
-                                        piketNachKmRedacktor = pkx6
-                                    }
-                                }
-
-                                var x7 = 9999299
-                                var kmx7 = 10000
-                                val pkx7 = 3
-                                while (x7 > 0){
-                                    x7 -= 1000
-                                    kmx7 -= 1
-
-                                    if (titleStartRedacktor == kmx7 && piketStartRedacktor == pkx7){
-                                        faktNachKmRedacktor = x7
-                                        piketNachKmRedacktor = pkx7
-                                    }
-                                }
-
-                                var x8 = 9999199
-                                var kmx8 = 10000
-                                val pkx8 = 2
-                                while (x8 > 0){
-                                    x8 -= 1000
-                                    kmx8 -= 1
-
-                                    if (titleStartRedacktor == kmx8 && piketStartRedacktor == pkx8){
-                                        faktNachKmRedacktor = x8
-                                        piketNachKmRedacktor = pkx8
-                                    }
-                                }
-
-                                var x9 = 9999099
-                                var kmx9 = 10000
-                                val pkx9 = 1
-                                while (x9 > 0){
-                                    x9 -= 1000
-                                    kmx9 -= 1
-
-                                    if (titleStartRedacktor == kmx9 && piketStartRedacktor == pkx9){
-                                        faktNachKmRedacktor = x9
-                                        piketNachKmRedacktor = pkx9
-                                    }
-                                }
-
-                                // Конец расчёта начала отнимания или прибавления метража по киллометро
-
-                                // Начало отнимания метража
-
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (999 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 950 - 98 && isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet999: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording999: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = !isRedaktorMinusNechet
-                                }
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (949 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 900 - 98 && !isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet949: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording949: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (899 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 850 - 98 && isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet899: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording899: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = !isRedaktorMinusNechet
-                                }
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (849 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 800 - 98 && !isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet849: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording849: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (799 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 750 - 98 && isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet799: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording799: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = !isRedaktorMinusNechet
-                                }
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (749 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 700 - 98 && !isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet749: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording749: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (699 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 650 - 98 && isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet699: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording699: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = !isRedaktorMinusNechet
-                                }
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (649 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 600 - 98 && !isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet649: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording649: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (599 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 550 - 98 && isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet599: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording599: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = !isRedaktorMinusNechet
-                                }
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (549 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 500 - 98 && !isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet549: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording549: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (499 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 450 - 98 && isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet499: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording499: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = !isRedaktorMinusNechet
-                                }
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (449 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 400 - 98 && !isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet449: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording449: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (399 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 350 - 98 && isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet399: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording399: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = !isRedaktorMinusNechet
-                                }
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (349 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 300 - 98 && !isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet349: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording349: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (299 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 250 - 98 && isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet299: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording299: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = !isRedaktorMinusNechet
-                                }
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (249 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 200 - 98 && !isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet249: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording249: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (199 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 150 - 98 && isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet199: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording199: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = !isRedaktorMinusNechet
-                                }
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (149 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 100 - 98 && !isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet149: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording149: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (99 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor + 50 - 98 && isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet99: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording99: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = !isRedaktorMinusNechet
-                                }
-                                if (item.minusNechet.isNotBlank() && distance2Recording <= faktNachKmRedacktor + (49 - item.minusNechet.toInt() / 20 - 100) && distance2Recording >= faktNachKmRedacktor - 98 && !isRedaktorMinusNechet){
-                                    val minusNechet = item.minusNechet.toInt() / 20
-                                    distance1Recording += minusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusNechet49: $minusNechet")
-                                    Log.d("MyLog160", "distance1Recording49: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorMinusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                // Конец отнимания метража
-
-                                // Начало прибавления метража
-
-                                if (distance2Recording <= faktNachKmRedacktor + (999 - 99) && distance2Recording >= faktNachKmRedacktor + 950 - 98 && item.plusNechet.isNotBlank() && isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet999: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording999: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = !isRedaktorPlusNechet
-                                }
-                                if (distance2Recording <= faktNachKmRedacktor + (949 - 99) && distance2Recording >= faktNachKmRedacktor + 900 - 98 && item.plusNechet.isNotBlank() && !isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet949: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording949: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording <= faktNachKmRedacktor + (899 - 99) && distance2Recording >= faktNachKmRedacktor + 850 - 98 && item.plusNechet.isNotBlank() && isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet899: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording899: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = !isRedaktorPlusNechet
-                                }
-                                if (distance2Recording <= faktNachKmRedacktor + (849 - 99) && distance2Recording >= faktNachKmRedacktor + 800 - 98 && item.plusNechet.isNotBlank() && !isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet849: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording849: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording <= faktNachKmRedacktor + (799 - 99) && distance2Recording >= faktNachKmRedacktor + 750 - 98 && item.plusNechet.isNotBlank() && isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet799: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording799: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = !isRedaktorPlusNechet
-                                }
-                                if (distance2Recording <= faktNachKmRedacktor + (749 - 99) && distance2Recording >= faktNachKmRedacktor + 700 - 98 && item.plusNechet.isNotBlank() && !isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet749: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording749: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording <= faktNachKmRedacktor + (699 - 99) && distance2Recording >= faktNachKmRedacktor + 650 - 98 && item.plusNechet.isNotBlank() && isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet699: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording699: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = !isRedaktorPlusNechet
-                                }
-                                if (distance2Recording <= faktNachKmRedacktor + (649 - 99) && distance2Recording >= faktNachKmRedacktor + 600 - 98 && item.plusNechet.isNotBlank() && !isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet649: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording649: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording <= faktNachKmRedacktor + (599 - 99) && distance2Recording >= faktNachKmRedacktor + 550 - 98 && item.plusNechet.isNotBlank() && isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet599: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording599: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = !isRedaktorPlusNechet
-                                }
-                                if (distance2Recording <= faktNachKmRedacktor + (549 - 99) && distance2Recording >= faktNachKmRedacktor + 500 - 98 && item.plusNechet.isNotBlank() && !isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet549: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording549: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording <= faktNachKmRedacktor + (499 - 99) && distance2Recording >= faktNachKmRedacktor + 450 - 98 && item.plusNechet.isNotBlank() && isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet499: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording499: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = !isRedaktorPlusNechet
-                                }
-                                if (distance2Recording <= faktNachKmRedacktor + (449 - 99) && distance2Recording >= faktNachKmRedacktor + 400 - 98 && item.plusNechet.isNotBlank() && !isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet449: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording449: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording <= faktNachKmRedacktor + (399 - 99) && distance2Recording >= faktNachKmRedacktor + 350 - 98 && item.plusNechet.isNotBlank() && isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet399: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording399: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = !isRedaktorPlusNechet
-                                }
-                                if (distance2Recording <= faktNachKmRedacktor + (349 - 99) && distance2Recording >= faktNachKmRedacktor + 300 - 98 && item.plusNechet.isNotBlank() && !isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet349: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording349: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording <= faktNachKmRedacktor + (299 - 99) && distance2Recording >= faktNachKmRedacktor + 250 - 98 && item.plusNechet.isNotBlank() && isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet299: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording299: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = !isRedaktorPlusNechet
-                                }
-                                if (distance2Recording <= faktNachKmRedacktor + (249 - 99) && distance2Recording >= faktNachKmRedacktor + 200 - 98 && item.plusNechet.isNotBlank() && !isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet249: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording249: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording <= faktNachKmRedacktor + (199 - 99) && distance2Recording >= faktNachKmRedacktor + 150 - 98 && item.plusNechet.isNotBlank() && isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet199: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording199: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = !isRedaktorPlusNechet
-                                }
-                                if (distance2Recording <= faktNachKmRedacktor + (149 - 99) && distance2Recording >= faktNachKmRedacktor + 100 - 98 && item.plusNechet.isNotBlank() && !isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet149: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording149: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording <= faktNachKmRedacktor + (99 - 99) && distance2Recording >= faktNachKmRedacktor + 50 - 98 && item.plusNechet.isNotBlank() && isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet99: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording99: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = !isRedaktorPlusNechet
-                                }
-                                if (distance2Recording <= faktNachKmRedacktor + (49 - 99) && distance2Recording >= faktNachKmRedacktor - 98 && item.plusNechet.isNotBlank() && !isRedaktorPlusNechet){
-                                    val plusNechet = item.plusNechet.toInt() / 20
-                                    distance1Recording -= plusNechet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusNechet49: $plusNechet")
-                                    Log.d("MyLog160", "distance1Recording49: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedaktorPlusNechet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                // Конец прибавления метража
-
-                            }
-                        }
-
-                    } else {
-                        distance1Recording += update.distanceMeters
-                        distance2Recording += update.distanceMeters
-                        distance3Recording += update.distanceMeters
-
-                        calculationKmChet()
-
-                        recordingScope.launch {
-                            val dataListRedacktor = readRecordingCorrections { readDbDataRedacktorChet() }
-                            for (item in dataListRedacktor){
-                                titleStartRedacktor = item.startChet
-                                piketStartRedacktor = item.picketStartChet
-
-                                // Начало расчёта начала отнимания или прибавления метража по киллометро
-
-                                if (titleStartRedacktor !in 1..10000 || piketStartRedacktor !in 1..10) continue
-                                faktNachKmRedacktor = EvenRoutePicket(titleStartRedacktor, piketStartRedacktor).start
-                                piketNachKmRedacktor = piketStartRedacktor
-
-                                // Конец расчёта начала отнимания или прибавления метража по киллометро
-
-                                // Начало отнимания метража
-
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 999 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 950 + 98 && isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet999: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording999: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = !isRedacktorMinusChet
-                                }
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 949 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 900 + 98 && !isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet949: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording949: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 899 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 850 + 98 && isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet899: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording899: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = !isRedacktorMinusChet
-                                }
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 849 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 800 + 98 && !isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet849: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording849: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 799 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 750 + 98 && isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet799: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording799: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = !isRedacktorMinusChet
-                                }
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 749 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 700 + 98 && !isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet749: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording749: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 699 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 650 + 98 && isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet699: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording699: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = !isRedacktorMinusChet
-                                }
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 649 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 600 + 98 && !isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet649: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording649: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 599 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 550 + 98 && isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet599: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording599: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = !isRedacktorMinusChet
-                                }
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 549 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 500 + 98 && !isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet549: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording549: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 499 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 450 + 98 && isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet499: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording499: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = !isRedacktorMinusChet
-                                }
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 449 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 400 + 98 && !isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet449: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording449: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 399 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 350 + 98 && isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet399: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording399: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = !isRedacktorMinusChet
-                                }
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 349 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 300 + 98 && !isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet349: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording349: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 299 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 250 + 98 && isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet299: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording299: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = !isRedacktorMinusChet
-                                }
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 249 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 200 + 98 && !isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet249: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording249: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 199 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 150 + 98 && isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet199: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording199: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = !isRedacktorMinusChet
-                                }
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 149 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 100 + 98 && !isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet149: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording149: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 99 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor - 50 + 98 && isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet99: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording99: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = !isRedacktorMinusChet
-                                }
-                                if (item.minusChet.isNotBlank() && distance2Recording >= faktNachKmRedacktor - 49 + item.minusChet.toInt() / 20 + 100 && distance2Recording <= faktNachKmRedacktor + 98 && !isRedacktorMinusChet){
-                                    val minusChet = item.minusChet.toInt() / 20
-                                    distance1Recording -= minusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "minusChet49: $minusChet")
-                                    Log.d("MyLog160", "distance1Recording49: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorMinusChet = true
-                                }
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                // Конец отнимания метража
-
-                                // Начало прибавления метража
-
-                                if (distance2Recording >= faktNachKmRedacktor - 999 + 99 && distance2Recording <= faktNachKmRedacktor - 950 + 98 && item.plusChet.isNotBlank() && isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet999: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording999: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = !isRedacktorPlusChet
-                                }
-                                if (distance2Recording >= faktNachKmRedacktor - 949 + 99 && distance2Recording <= faktNachKmRedacktor - 900 + 98 && item.plusChet.isNotBlank() && !isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet949: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording949: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording >= faktNachKmRedacktor - 899 + 99 && distance2Recording <= faktNachKmRedacktor - 850 + 98 && item.plusChet.isNotBlank() && isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet899: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording899: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = !isRedacktorPlusChet
-                                }
-                                if (distance2Recording >= faktNachKmRedacktor - 849 + 99 && distance2Recording <= faktNachKmRedacktor - 800 + 98 && item.plusChet.isNotBlank() && !isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet849: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording849: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording >= faktNachKmRedacktor - 799 + 99 && distance2Recording <= faktNachKmRedacktor - 750 + 98 && item.plusChet.isNotBlank() && isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet799: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording799: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = !isRedacktorPlusChet
-                                }
-                                if (distance2Recording >= faktNachKmRedacktor - 749 + 99 && distance2Recording <= faktNachKmRedacktor - 700 + 98 && item.plusChet.isNotBlank() && !isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet749: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording749: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording >= faktNachKmRedacktor - 699 + 99 && distance2Recording <= faktNachKmRedacktor - 650 + 98 && item.plusChet.isNotBlank() && isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet699: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording699: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = !isRedacktorPlusChet
-                                }
-                                if (distance2Recording >= faktNachKmRedacktor - 649 + 99 && distance2Recording <= faktNachKmRedacktor - 600 + 98 && item.plusChet.isNotBlank() && !isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet649: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording649: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording >= faktNachKmRedacktor - 599 + 99 && distance2Recording <= faktNachKmRedacktor - 550 + 98 && item.plusChet.isNotBlank() && isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet599: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording599: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = !isRedacktorPlusChet
-                                }
-                                if (distance2Recording >= faktNachKmRedacktor - 549 + 99 && distance2Recording <= faktNachKmRedacktor - 50 + 98 && item.plusChet.isNotBlank() && !isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet549: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording549: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording >= faktNachKmRedacktor - 499 + 99 && distance2Recording <= faktNachKmRedacktor - 450 + 98 && item.plusChet.isNotBlank() && isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet499: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording499: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = !isRedacktorPlusChet
-                                }
-                                if (distance2Recording >= faktNachKmRedacktor - 449 + 99 && distance2Recording <= faktNachKmRedacktor - 400 + 98 && item.plusChet.isNotBlank() && !isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet449: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording449: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording >= faktNachKmRedacktor - 399 + 99 && distance2Recording <= faktNachKmRedacktor - 350 + 98 && item.plusChet.isNotBlank() && isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet399: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording399: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = !isRedacktorPlusChet
-                                }
-                                if (distance2Recording >= faktNachKmRedacktor - 349 + 99 && distance2Recording <= faktNachKmRedacktor - 300 + 98 && item.plusChet.isNotBlank() && !isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet349: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording349: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording >= faktNachKmRedacktor - 299 + 99 && distance2Recording <= faktNachKmRedacktor - 250 + 98 && item.plusChet.isNotBlank() && isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet299: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording299: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = !isRedacktorPlusChet
-                                }
-                                if (distance2Recording >= faktNachKmRedacktor - 249 + 99 && distance2Recording <= faktNachKmRedacktor - 200 + 98 && item.plusChet.isNotBlank() && !isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet249: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording249: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording >= faktNachKmRedacktor - 199 + 99 && distance2Recording <= faktNachKmRedacktor - 150 + 98 && item.plusChet.isNotBlank() && isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet199: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording199: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = !isRedacktorPlusChet
-                                }
-                                if (distance2Recording >= faktNachKmRedacktor - 149 + 99 && distance2Recording <= faktNachKmRedacktor - 100 + 98 && item.plusChet.isNotBlank() && !isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet149: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording149: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = true
-                                }
-
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                if (distance2Recording >= faktNachKmRedacktor - 99 + 99 && distance2Recording <= faktNachKmRedacktor - 50 + 98 && item.plusChet.isNotBlank() && isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet99: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording99: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = !isRedacktorPlusChet
-                                }
-                                if (distance2Recording >= faktNachKmRedacktor - 49 + 99 && distance2Recording <= faktNachKmRedacktor + 98 && item.plusChet.isNotBlank() && !isRedacktorPlusChet){
-                                    val plusChet = item.plusChet.toInt() / 20
-                                    distance1Recording += plusChet
-                                    distance2Recording = distance1Recording
-                                    Log.d("MyLog160", "plusChet49: $plusChet")
-                                    Log.d("MyLog160", "distance1Recording49: $distance1Recording")
-                                    Log.d("MyLog160", "distance2Recording: $distance2Recording")
-                                    Log.d("MyLog160", "distance3Recording: $distance3Recording")
-                                    isRedacktorPlusChet = true
-                                }
-                                //---------------------------------------------------------------------------------------------------------------------------------------
-
-                                // Конец прибавления метража
-                            }
-                        }
-
-                    }
-
+            if (update != null) enqueueRecordingEvent(RecordingEvent.Fix(currentLocationRecording, update))
+        }
+    }
+
+    private suspend fun processRecordingFix(location: Location, update: RecordingGpsFilter.Update) {
+        val gapMillis = update.gapMillis
+        if (gapMillis != null && !draft.appendGap(RecordingDraftGap(distance1Recording.toFloat(), gapMillis))) {
+            recordingEvents.cancel()
+            reportRecordingFailure()
+            return
+        }
+        if (gapMillis != null) gapMarkedSinceLastPoint = true
+        if (update.distanceMeters > 0f) {
+            val oddDirection = SharedPref.getValueRecording(baseContext) != 0
+            applyRecordingCorrections(oddDirection, update.distanceMeters)
+            if (oddDirection) calculationKmNechet() else calculationKmChet()
+        }
+
+        if (update.recordPoint) {
+            val previousMileage = lastRecordedMileage
+            val previousFixNanos = lastRecordedFixNanos
+            if (!gapMarkedSinceLastPoint && previousMileage != null && previousFixNanos != null &&
+                skipsCompleteRecordingPicket(previousMileage, distance1Recording)
+            ) {
+                val duration = (location.elapsedRealtimeNanos - previousFixNanos) / 1_000_000
+                if (!draft.appendGap(RecordingDraftGap(previousMileage.toFloat(), duration))) {
+                    recordingEvents.cancel()
+                    reportRecordingFailure()
+                    return
                 }
+            }
+            if (!draft.append(RecordingDraftPoint(location.latitude, location.longitude, distance1Recording.toFloat()))) {
+                recordingEvents.cancel()
+                reportRecordingFailure()
+                return
+            }
+            lastRecordedMileage = distance1Recording
+            lastRecordedFixNanos = location.elapsedRealtimeNanos
+            gapMarkedSinceLastPoint = false
+            geoPointsList.add(GeoPoint(location.latitude, location.longitude))
+        }
 
-                // # Кодекс: в файл и на карту попадают только принятые точки маршрута.
-                if (update.recordPoint) {
-                    if (!draft.append(RecordingDraftPoint(
-                            currentLocationRecording.latitude, currentLocationRecording.longitude, distance1Recording,
-                        ))
-                    ) {
-                        stopRecording(this@MyLocationServiceRecording)
-                        android.widget.Toast.makeText(
-                            applicationContext, R.string.recording_draft_write_failed, android.widget.Toast.LENGTH_LONG,
-                        ).show()
-                        LocalBroadcastManager.getInstance(applicationContext)
-                            .sendBroadcast(Intent(RECORDING_DRAFT_WRITE_FAILED))
-                        return
-                    }
-                    geoPointsList.add(GeoPoint(currentLocationRecording.latitude, currentLocationRecording.longitude))
-                }
+        sendLocDataRecording(LocationModelRecording(
+            update.speedMetersPerSecond, distance1Recording.toFloat(), distance2Recording.toFloat(), geoPointsList, kmDistance, pkDistance,
+        ))
+    }
 
-                val locModelRecording = LocationModelRecording(
-                    update.speedMetersPerSecond,
-                    distance1Recording,
-                    distance2Recording,
-                    geoPointsList,
-                    kmDistance,
-                    pkDistance
-                )
-                sendLocDataRecording(locModelRecording)
-                Log.d("MyLog1", "distanceRecording: $distance1Recording")
+    private suspend fun applyRecordingCorrections(odd: Boolean, traveledMeters: Float) {
+        val rules = if (odd) {
+            readRecordingCorrections { readDbDataRedacktorNechet() }.mapNotNull { item ->
+                RecordingMileageCorrection.rule(item.idNechet, item.startNechet, item.picketStartNechet,
+                    item.minusNechet, item.plusNechet, odd = true)
+            }
+        } else {
+            readRecordingCorrections { readDbDataRedacktorChet() }.mapNotNull { item ->
+                RecordingMileageCorrection.rule(item.idChet, item.startChet, item.picketStartChet,
+                    item.minusChet, item.plusChet, odd = false)
             }
         }
+        distance1Recording = recordingCorrection.advance(distance1Recording, traveledMeters.toDouble(),
+            odd, rules).meters
+        distance2Recording = distance1Recording
     }
 
     private suspend fun <T> readRecordingCorrections(read: suspend MyDbManagerRedacktor.() -> T): T =
@@ -1353,7 +323,7 @@ class MyLocationServiceRecording : Service() {
     }
 
     @SuppressLint("ObsoleteSdkInt")
-    private fun startNotificationRecording(){
+    private fun startNotificationRecording(connected: Boolean = isRunningRecording){
 
         val v = SharedPref.Companion.getValueRecording(baseContext)
 
@@ -1378,7 +348,7 @@ class MyLocationServiceRecording : Service() {
                 this,
                 CHANNEL_ID_RECORDING_NECHET
             ).setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Запись маршрута с Нечётным поездом")
+                .setContentTitle(if (connected) "Запись маршрута с Нечётным поездом" else getString(R.string.recording_gps_connecting))
                 .setContentIntent(pIntent).build()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(107, notification, FOREGROUND_SERVICE_TYPE_LOCATION)
@@ -1406,7 +376,7 @@ class MyLocationServiceRecording : Service() {
                 this,
                 CHANNEL_ID_RECORDING_CHET
             ).setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Запись маршрута с Чётным поездом")
+                .setContentTitle(if (connected) "Запись маршрута с Чётным поездом" else getString(R.string.recording_gps_connecting))
                 .setContentIntent(pIntent).build()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(106, notification, FOREGROUND_SERVICE_TYPE_LOCATION)
@@ -1425,19 +395,33 @@ class MyLocationServiceRecording : Service() {
 
     }
 
-    private fun startLocationUpdatesRecording(){
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
-
+    private fun startLocationUpdatesRecording() {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            rejectRecording(null)
             return
+        }
 
         locProviderRecording.requestLocationUpdates(
             locRequestRecording,
             locCallbackRecording,
-            Looper.myLooper()
-        )
+            Looper.getMainLooper(),
+        ).addOnCompleteListener { result ->
+            if (!requestingGps) return@addOnCompleteListener
+            if (!result.isSuccessful) {
+                rejectRecording(result.exception)
+            } else {
+                try {
+                    beginRecording()
+                } catch (e: SecurityException) {
+                    rejectRecording(e)
+                } catch (e: IllegalStateException) {
+                    rejectRecording(e)
+                }
+            }
+        }
     }
 
-    private suspend fun calculationKmNechet() = withContext(Dispatchers.IO){
+    private fun calculationKmNechet() {
         var q = 9999001
         var q1 = 9999101
         var q2 = 9999201
@@ -1581,7 +565,7 @@ class MyLocationServiceRecording : Service() {
     }
 
     private fun calculationKmChet() {
-        val picket = EvenRoutePicket.at(distance1Recording) ?: return
+        val picket = EvenRoutePicket.at(distance1Recording.toFloat()) ?: return
         kmDistance = picket.kilometer
         pkDistance = picket.picket
         faktStartKm = picket.start
@@ -1590,17 +574,41 @@ class MyLocationServiceRecording : Service() {
 
     companion object{
         const val LOC_MODEL_INTENT_RECORDING = "loc_model_intent_recording"
+        internal const val RECORDING_STARTED = "recording_started"
+        internal const val RECORDING_START_FAILED = "recording_start_failed"
         internal const val RECORDING_DRAFT_WRITE_FAILED = "recording_draft_write_failed"
         const val CHANNEL_ID_RECORDING_CHET = "channel_1_Recording_chet"
         const val CHANNEL_ID_RECORDING_NECHET = "channel_1_Recording_nechet"
         internal val launcher = ForegroundLaunch(MyLocationServiceRecording::class.java)
+        private var activeRecording: MyLocationServiceRecording? = null
+        private var recordingStop: Job? = null
         var isRunningRecording = false
             private set
+        internal val isStartingRecording: Boolean
+            get() = launcher.starting || activeRecording?.requestingGps == true
 
         internal fun stopRecording(context: Context) {
-            // Stop accepting fixes before the screen waits for the queued writes.
+            if (recordingStop?.isActive == true) return
             isRunningRecording = false
-            launcher.stop(context)
+            val service = activeRecording
+            if (service == null) {
+                launcher.stop(context)
+                return
+            }
+            if (service.requestingGps) {
+                service.requestingGps = false
+                launcher.stop(context)
+                return
+            }
+            service.recordingEvents.close()
+            recordingStop = service.recordingScope.launch {
+                service.recordingWorker.join()
+                launcher.stop(service.applicationContext)
+            }
+        }
+
+        internal suspend fun awaitRecordingStop() {
+            recordingStop?.join()
         }
     }
 }

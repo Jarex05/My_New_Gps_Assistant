@@ -2,6 +2,8 @@ package com.mikhail_ryumkin_r.my_gps_assistant
 
 import com.mikhail_ryumkin_r.my_gps_assistant.db.MyDbNameClass
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.AdvanceLimitation
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.AdvanceNotice
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.releaseUnfinishedAdvanceAnnouncements
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.BogdanPcmCache
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.TEMPORARY_LIMITS_COMPLETION_PHRASE
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.readContinuousKilometer
@@ -19,6 +21,31 @@ import org.junit.Test
 
 // # Кодекс: проверяем склонение и длину участка с учётом обоих граничных пикетов в обоих направлениях.
 class AdvanceLimitationTest {
+    @Test
+    fun gpsInterruptionReleasesTheUnfinishedPhraseButKeepsCompletedAnnouncements() {
+        for (odd in listOf(false, true)) {
+            val saved = AdvanceLimitation(40, 6917, 5, 6917, 5, odd, measuredStart = 2_000.0)
+            val completed = saved.copy(speed = 25)
+            val queued = saved.copy(measuredStart = 2_100.0)
+            val replaced = saved.copy(speed = 50)
+            val announced = mutableMapOf(
+                (odd to 1) to completed,
+                (odd to 2) to saved,
+                (odd to 3) to queued,
+                (odd to 4) to replaced,
+                (!odd to 2) to saved.copy(oddDirection = !odd),
+            )
+            releaseUnfinishedAdvanceAnnouncements(
+                announced,
+                listOf(AdvanceNotice(3, queued, 7), AdvanceNotice(4, saved, 7)),
+                AdvanceNotice(2, saved, 7),
+            )
+            assertEquals(setOf(odd to 1, odd to 4, !odd to 2), announced.keys)
+            assertTrue(saved.metersAhead(0f, measuredPosition = 1_700.0) in 1f..2_000f)
+            assertFalse(saved.metersAhead(0f, measuredPosition = 2_001.0) in 1f..2_000f)
+        }
+    }
+
     @Test
     fun recalibratingAnAnnouncedLimitDoesNotRearmIt() {
         val spoken = AdvanceLimitation(25, 6908, 10, 6908, 10, false, measuredStart = 2000.0, measuredLength = 100)

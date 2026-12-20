@@ -26,13 +26,18 @@ internal fun Fragment.saveOnMeasuredRoute(
     oddDirection: Boolean,
     finish: WarningAddress? = null,
     previous: WarningRouteBinding? = null,
+    allowUnprofiledLimit: Boolean = false,
+    newWarningRouteId: Int? = null,
     save: (WarningRouteBinding) -> Unit,
 ): Boolean {
     val context = requireContext()
+    if (newWarningRouteId == WarningEditorRoutes.NONE) return false
     val database = (context.applicationContext as MainApp).database
     val model = ViewModelProvider(requireActivity(), MainViewModel.ViewModelFactory(database))[MainViewModel::class.java]
     val selected = model.currentTrack.value
-    if (previous == null && RouteWarningProfile.forTitle(selected?.title) == null) return false
+    val selectedHasProfile = RouteWarningProfile.forTrack(selected) != null
+    val bindNewWarning = newWarningRouteId != null
+    if (previous == null && !selectedHasProfile && !bindNewWarning) return false
     if (!start.isValid || finish?.isValid == false) {
         showToast(getString(R.string.warning_address_invalid))
         return true
@@ -41,11 +46,26 @@ internal fun Fragment.saveOnMeasuredRoute(
     val views = requireView()
     if (views.getTag(R.id.warning_save_running) == true) return true
     views.setTag(R.id.warning_save_running, true)
+    val routeButton = views.findViewById<android.widget.Button>(R.id.warning_editor_route_button)
+    routeButton?.isEnabled = false
     viewLifecycleOwner.lifecycleScope.launch {
         try {
-            val track = previous?.let { database.getDao().getTrack(it.routeId) } ?: selected
+            val requestedId = previous?.routeId ?: newWarningRouteId
+            val track = if (requestedId == null) selected else database.getDao().getTrack(requestedId)
             val id = track?.id
-            val profile = RouteWarningProfile.forTitle(track?.title)
+            val profile = RouteWarningProfile.forTrack(track)
+            val routeOnly = previous?.takeIf {
+                (finish == null || allowUnprofiledLimit) && it.section == null &&
+                    it.finishSection == null && id == it.routeId
+            } ?: id?.takeIf { it == newWarningRouteId }?.let {
+                WarningRouteBinding(it, section = null)
+            }
+            if (profile == null && routeOnly != null) {
+                val ordered = finish == null || if (oddDirection) start.firstMeter >= finish.firstMeter
+                    else start.firstMeter <= finish.firstMeter
+                if (ordered) save(routeOnly) else showToast(getString(R.string.warning_address_absent))
+                return@launch
+            }
             val file = track?.let { LongTrack.fileFor(context.filesDir, it.geoPoints) }
             if (id == null || profile == null || file == null || (previous != null && id != previous.routeId)) {
                 showToast(getString(R.string.warning_route_unavailable))
@@ -67,7 +87,7 @@ internal fun Fragment.saveOnMeasuredRoute(
                 return@launch
             }
             val binding = options.singleOrNull() ?: chooseWarningSection(profile, options) ?: return@launch
-            if (previous == null && model.currentTrack.value?.id != id) {
+            if (requestedId == null && model.currentTrack.value?.id != id) {
                 showToast(getString(R.string.warning_route_unavailable))
                 return@launch
             }
@@ -78,23 +98,24 @@ internal fun Fragment.saveOnMeasuredRoute(
             showToast(getString(R.string.warning_route_unavailable))
         } finally {
             views.setTag(R.id.warning_save_running, null)
+            routeButton?.isEnabled = true
         }
     }
     return true
 }
 
-private suspend fun Fragment.chooseWarningSection(
+internal suspend fun Fragment.chooseWarningSection(
     profile: RouteWarningProfile,
     options: List<WarningRouteBinding>,
+    title: String = getString(R.string.warning_choose_section),
+    suggested: WarningRouteBinding? = null,
 ): WarningRouteBinding? = suspendCancellableCoroutine { result ->
     val labels = options.map { option ->
-        val start = profile.sectionName(checkNotNull(option.section))
-        val finish = option.finishSection
-        if (finish == null || finish == option.section) start
-        else getString(R.string.warning_section_range, start, profile.sectionName(finish))
+        val label = checkNotNull(requireContext().warningSectionLabel(option, profile))
+        if (option == suggested) getString(R.string.du61_section_suggested, label) else label
     }
     val dialog = AlertDialog.Builder(requireContext())
-        .setTitle(R.string.warning_choose_section)
+        .setTitle(title)
         .setItems(labels.toTypedArray()) { _, index ->
             if (result.isActive) result.resume(options[index])
         }

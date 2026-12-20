@@ -38,14 +38,31 @@
     <string name="du61_delete_preset">Удалить пресет</string>
     <string name="du61_delete_preset_prompt">Удалить пресет %1$d? Добавленные предупреждения останутся в базе.</string>
     <string name="du61_preview">Просмотреть выборку</string>
+    <string name="du61_preview_route_label">Маршрут для ДУ-61</string>
+    <string name="du61_preview_for_route">Маршрут для предупреждений ДУ-61 — %1$s</string>
+    <string name="du61_select_route">Снова нажмите «Выбрать ДУ-61», чтобы указать маршрут.</string>
+    <string name="du61_choose_import_route">Для какого маршрута загрузить ДУ-61?</string>
+    <string name="du61_routes_failed">Не удалось открыть список маршрутов.</string>
+    <string name="du61_import_route_removed">Выбранный маршрут удалён. Нажмите «Выбрать ДУ-61» и укажите маршрут заново.</string>
     <string name="du61_add">Добавить выборку</string>
     <string name="du61_preview_row">%1$d км ПК %2$d — %3$d км ПК %4$d · %5$d км/ч\nСтр. %6$d · %7$s</string>
     <string name="du61_matches">Найдено: %1$d. Пропущено из-за неподдерживаемой скорости: %2$d.</string>
     <string name="du61_preview_pantograph">Опустить токоприёмник · %1$d км, ПК %2$d · стр. %3$d</string>
+    <string name="du61_row_number">Строка %1$d. %2$s</string>
+    <string name="du61_section_suggested">%1$s (по порядку строк в ДУ-61)</string>
     <string name="du61_no_matches">Подходящих записей нет. Пропущено из-за неподдерживаемой скорости: %1$d.</string>
     <!-- # Кодекс: поясняем источник скорости и отмечаем отсутствие голосовой подсказки. -->
     <string name="du61_speed_from_signal_column">Скорость из графы про красный сигнал</string>
-    <string name="du61_inserted">Добавлено: %1$d. Уже есть в базе: %2$d.</string>
+    <string name="du61_saved">Добавлено или привязано к участку. %1$d\nУже есть в базе. %2$d</string>
+    <string name="du61_choose_limit_section">Выберите участок для %1$d км, %2$d пк — %3$d км, %4$d пк (%5$d км/ч)</string>
+    <string name="du61_choose_pantograph_section">Опускание токоприёмника, %1$d км, %2$d пк. Выберите участок</string>
+    <string name="du61_permanent_match_title">Внимание</string>
+    <string name="du61_permanent_match_message">Временные ограничения ниже пропущены. Постоянные ограничения с такими же границами и скоростью уже есть.\n\n%1$s</string>
+    <string name="du61_permanent_match_row">%1$d км, %2$d пк — %3$d км, %4$d пк, %5$d км/ч</string>
+    <string name="du61_permanent_match_count">Пропущено из-за совпадения с постоянными ограничениями — %1$d.</string>
+    <string name="du61_address">%1$d км, %2$d пк</string>
+    <string name="du61_mileage_gap">В файле выбранного маршрута эти точки попадают в разрыв километража — %1$s. Проверьте границы этих ограничений.</string>
+    <string name="du61_unresolved_limits">Не удалось определить участок для следующих ограничений. Проверьте их границы.\n%1$s</string>
     <string name="du61_delete">Удалить все ДУ-61</string>
     <!-- # Кодекс: в подтверждении показываем направление удаляемых предупреждений. -->
     <string name="du61_delete_prompt_even">Удалить все предупреждения ДУ-61 чётного направления? Ручные записи сохранятся.</string>

@@ -1,11 +1,11 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.customField.list
 
 import android.os.Bundle
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.WarningEditorRoutes
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
-import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -15,9 +15,12 @@ import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentListCustomFiel
 import com.mikhail_ryumkin_r.my_gps_assistant.db.customField.MyDbManagerCustomField
 import androidx.lifecycle.lifecycleScope
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.loadWarningRouteLabels
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.revealSavedWarning
 import kotlinx.coroutines.launch
 
 class ListCustomFieldFragmentNechet : Fragment() {
+    private lateinit var warningRoutes: WarningEditorRoutes
     private lateinit var binding: FragmentListCustomFieldNechetBinding
     private lateinit var myDbManagerCustomField: MyDbManagerCustomField
     private val adapterCustomFieldNechet = AdapterCustomFieldNechet(ArrayList(), this)
@@ -30,7 +33,7 @@ class ListCustomFieldFragmentNechet : Fragment() {
         binding = FragmentListCustomFieldNechetBinding.inflate(inflater, container, false)
 
         binding.fbAddCustomFieldNechet.onEditorClick(R.id.listCustomFieldFragmentNechet) {
-            findNavController().navigate(R.id.action_listCustomFieldFragmentNechet_to_addCustomFieldFragmentNechet)
+            warningRoutes.openForm(R.id.action_listCustomFieldFragmentNechet_to_addCustomFieldFragmentNechet)
         }
 
         return binding.root
@@ -38,6 +41,7 @@ class ListCustomFieldFragmentNechet : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        warningRoutes = WarningEditorRoutes(this, binding.warningEditorRouteButton)
         init(view)
         myDbManagerCustomField.openDb()
         closeAfterViewJobs(myDbManagerCustomField::closeDb)
@@ -58,7 +62,9 @@ class ListCustomFieldFragmentNechet : Fragment() {
 
     private fun fillAdapter() {
         viewLifecycleOwner.lifecycleScope.launch {
-            adapterCustomFieldNechet.updateCustomFieldNechet(myDbManagerCustomField.readDbDataCustomFieldNechet())
+            val rows = myDbManagerCustomField.readDbDataCustomFieldNechet()
+            adapterCustomFieldNechet.updateCustomFieldNechet(rows, requireContext().loadWarningRouteLabels(rows.map { it.warningRoute }))
+            revealSavedWarning(binding.rcCustomFieldNechet, adapterCustomFieldNechet::positionOf)
         }
     }
 

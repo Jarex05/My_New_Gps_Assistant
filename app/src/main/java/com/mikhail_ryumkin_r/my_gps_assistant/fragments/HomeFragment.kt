@@ -220,8 +220,12 @@ class HomeFragment : Fragment() {
         model.currentTrack.observe(viewLifecycleOwner) { track ->
             mileageDialogJob?.cancel()
             mileageDialog?.dismiss()
-            binding.mileageCorrections.isVisible = track.id != null
+            binding.mileageCorrections.isVisible = track?.id != null
             clearTrainOverlay()
+            if (track == null) {
+                updatePolyline(arrayListOf())
+                return@observe
+            }
             if (LongTrack.fileFor(requireContext().filesDir, track.geoPoints) != null) {
                 updatePolyline(arrayListOf(), track.geoPoints)
             } else if (longRouteReference != null) {
@@ -361,7 +365,7 @@ class HomeFragment : Fragment() {
     }
 
     private suspend fun loadMileageRanges(filesDir: File, track: TrackItemChet): List<IntRange>? {
-        if (RouteWarningProfile.forTitle(track.title)?.mileageUsesSections != true) return null
+        if (RouteWarningProfile.forTrack(track)?.mileageUsesSections != true) return null
         val file = LongTrack.fileFor(filesDir, track.geoPoints) ?: return null
         val scope = currentCoroutineContext()
         return LongTrack.read(file).warningDistances(scope::ensureActive).mileageRanges()
@@ -381,7 +385,7 @@ class HomeFragment : Fragment() {
                 importMileageDocument.launch(arrayOf("*/*"))
             },
             mileageRanges = ranges,
-            profile = RouteWarningProfile.forTitle(track.title),
+            profile = RouteWarningProfile.forTrack(track),
         ) {
             val update = model.locationUpdates.value
             val reading = update?.mileageReading
@@ -478,6 +482,17 @@ class HomeFragment : Fragment() {
         model.locationUpdates.observe(viewLifecycleOwner){
             // # Кодекс: экран принимает данные только от текущего запуска сервиса.
             if (it == null || !isServiceRunning || !MyLocationService.isCurrentNavigationUpdate(it)) return@observe
+            if (it.routePositionUnavailable) {
+                tvDistance.text = null
+                tvKmPk.setText(R.string.navigation_route_position_unavailable)
+                tvSpeed.text = "${String.format("%.0f", 3.6f * it.speed)} км/h"
+                clearTrainOverlay()
+                activeLimitations.isVisible = false
+                tvNoLimitations.isVisible = false
+                tvUnresolvedRouteWarnings.isVisible = false
+                limitationsAdapter.submitList(emptyList())
+                return@observe
+            }
             val corrected = it.mileageDisplay
                 ?.takeIf { reading -> reading.routeId == model.currentTrack.value?.id }
                 ?.meters
@@ -552,7 +567,7 @@ class HomeFragment : Fragment() {
     }
 
     private fun checkServiceState() = with(binding) {
-        isServiceRunning = MyLocationService.isRunning || MyLocationService.launcher.starting
+        isServiceRunning = MyLocationService.hasActiveNavigation
         switch = switch1
         if (isServiceRunning){
             binding.fStartStop.setImageResource(R.drawable.is_stop)
@@ -598,6 +613,8 @@ class HomeFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        showRouteLoadFailure()
+        if (isServiceRunning != MyLocationService.hasActiveNavigation) checkServiceState()
         if ((activity as? MainActivity)?.isStartupReady != false) checkLocationEnabled()
     }
 
@@ -605,7 +622,9 @@ class HomeFragment : Fragment() {
     internal fun onStartupReady() {
         if (!isResumed) return
         checkLocationEnabled()
-        if (isServiceRunning) model.currentTrack.value?.let { sendRouteToService(it.id) }
+        if (isServiceRunning) model.currentTrack.value?.let {
+            if (it.id != MyLocationService.savedNavigationRouteId(requireContext())) sendRouteToService(it.id)
+        }
     }
 
     override fun onPause() {
@@ -655,18 +674,31 @@ class HomeFragment : Fragment() {
 
     private val receiver = object : BroadcastReceiver(){
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (!isServiceRunning || intent?.action != MyLocationService.LOC_MODEL_INTENT) return
+            if (intent?.action == MyLocationService.ROUTE_LOAD_FAILED_INTENT) {
+                if (isResumed) showRouteLoadFailure()
+                return
+            }
+            if (intent?.action != MyLocationService.LOC_MODEL_INTENT) return
             val location = intent.getSerializableExtra(MyLocationService.LOC_MODEL_INTENT) as? LocationModel
                 ?: return
             if (MyLocationService.isCurrentNavigationUpdate(location)) {
+                if (!isServiceRunning) checkServiceState()
                 model.locationUpdates.value = location
             }
         }
     }
 
     private fun registerLocReceiver(){
-        val locFilter = IntentFilter(MyLocationService.LOC_MODEL_INTENT)
+        val locFilter = IntentFilter(MyLocationService.LOC_MODEL_INTENT).apply {
+            addAction(MyLocationService.ROUTE_LOAD_FAILED_INTENT)
+        }
         LocalBroadcastManager.getInstance(requireContext()).registerReceiver(receiver, locFilter)
+    }
+
+    private fun showRouteLoadFailure() {
+        if (!MyLocationService.takeRouteLoadFailure()) return
+        checkServiceState()
+        showToast(getString(R.string.navigation_route_load_failed))
     }
 
     private fun getTrack() = with(binding) {

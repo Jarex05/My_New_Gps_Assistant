@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.MainDb
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.RecordingDraftPoint
+import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.RecordingDraftGap
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -22,7 +23,7 @@ class RecordingDraftPersistenceTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "recording-draft-${UUID.randomUUID()}.db"
         fun open() = Room.databaseBuilder(context, MainDb::class.java, name)
-            .addMigrations(MainDb.MIGRATION_2_3).build()
+            .addMigrations(MainDb.MIGRATION_2_3, MainDb.MIGRATION_3_4, MainDb.MIGRATION_4_5).build()
         try {
             context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
                 db.execSQL(
@@ -34,12 +35,14 @@ class RecordingDraftPersistenceTest {
             }
             val first = RecordingDraftPoint(50.0, 116.0, 8001f)
             val second = RecordingDraftPoint(50.001, 116.001, 8077f)
+            val gap = RecordingDraftGap(8001f, 10_000L)
             val initialDb = open()
             try {
                 val db = initialDb
                 val dao = db.getDao()
                 assertEquals("Старый маршрут", dao.getAllTracks().first().single().title)
                 dao.appendRecordingDraftPoint(first)
+                dao.appendRecordingDraftGap(gap)
                 dao.appendRecordingDraftPoint(second)
             } finally {
                 initialDb.close()
@@ -55,8 +58,10 @@ class RecordingDraftPersistenceTest {
                 )
                 assertTrue(runCatching { dao.saveRecordingDraft("Отказ") }.isFailure)
                 assertEquals(2, dao.recordingDraftPoints().size)
+                assertEquals(gap, dao.recordingDraftGaps().single().copy(id = 0))
                 dao.saveRecordingDraft("Восстановленный маршрут")
                 assertNull(dao.lastRecordingDraftMeters())
+                assertTrue(dao.recordingDraftGaps().isEmpty())
                 assertTrue(runCatching { dao.saveRecordingDraft("Дубликат") }.isFailure)
                 val restored = dao.getAllTracks().first().single { it.title == "Восстановленный маршрут" }
                 assertEquals("8.077", restored.distance)

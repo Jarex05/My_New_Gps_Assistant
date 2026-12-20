@@ -119,6 +119,7 @@
     <string name="redacktor_correction_required">Заполните поле «Минус» или «Плюс».</string>
     <string name="redacktor_single_correction">Заполните только одно поле. Второе оставьте пустым.</string>
     <string name="redacktor_picket_range">Пикет должен быть от 1 до 10.</string>
+    <string name="redacktor_correction_digits">Введите поправку от 0 до 999 м, не более трёх цифр.</string>
     <string name="fragment_add_plus_redacktor_chet">Плюс</string>
 
     <!--    Фрагмент Redacktor ADD для нечетного-->
@@ -173,6 +174,7 @@
     <string name="track_import_success">Маршрут импортирован</string>
     <string name="track_import_invalid">Файл маршрута повреждён или имеет неподдерживаемый формат</string>
     <string name="track_import_failed">Не удалось импортировать маршрут</string>
+    <string name="track_delete_failed">Не удалось удалить маршрут.</string>
     <string name="route_import_open">Открыть файл маршрута</string>
     <string name="route_import_progress">Импорт маршрута</string>
     <string name="route_import_opening">Открытие файла…</string>
@@ -183,6 +185,9 @@
     <string name="route_import_cancelled">Импорт отменён</string>
     <string name="route_catalog_title">Каталог маршрутов</string>
     <string name="route_catalog_import">Импорт</string>
+    <string name="route_catalog_added">Уже добавлен</string>
+    <string name="route_catalog_added_named">%1$s. Маршрут уже добавлен</string>
+    <string name="track_catalog_already_added">Маршрут уже добавлен</string>
     <string name="route_catalog_import_named">Импортировать %1$s</string>
     <string name="route_catalog_opening">Открытие маршрута из каталога…</string>
     <string name="route_catalog_unavailable">Каталог маршрутов недоступен</string>
@@ -191,8 +196,12 @@
     <string name="track_export_failed">Не удалось сохранить файл маршрута</string>
 
     <!-- # Кодекс: подсказки и результат сохранения записанного маршрута. -->
+    <string name="recording_gps_gap_summary">Участков с возможной потерей 100 м или без точек на целом пикете: %1$d. Проверьте метраж.</string>
+    <string name="recording_gps_gap_detail">Около %1$s км — интервал %2$d с</string>
+    <string name="recording_gps_gap_more">Ещё пауз: %1$d</string>
     <string name="track_save_distance">%1$s км</string>
     <string name="track_recovered_distance">Найдена незавершённая запись\n%1$s км</string>
+    <string name="track_save_title_in_catalog">Такое название уже есть в каталоге. Введите другое название маршрута.</string>
     <string name="track_save_title_required">Введите название маршрута</string>
     <string name="track_save_success">Маршрут сохранён!</string>
     <string name="track_save_failed">Не удалось сохранить маршрут. Попробуйте ещё раз.</string>
@@ -220,8 +229,13 @@
     <string name="recording_distance">%1$s км</string>
     <string name="navigation_restored_waiting">Навигация перезапущена. Ожидание GPS</string>
     <string name="navigation_gps_lost">Потерян сигнал GPS. Предупреждения приостановлены</string>
+    <string name="navigation_route_position_unavailable">Позиция на маршруте не определена</string>
+    <string name="navigation_route_load_failed">Не удалось прочитать карту маршрута. Проверьте файл и попробуйте снова.</string>
     <string name="navigation_gps_disabled">Геолокация выключена. Предупреждения приостановлены</string>
     <string name="gps_start_failed">Не удалось запустить GPS. Проверьте доступ к геолокации и повторите запуск.</string>
+    <string name="recording_gps_connecting">Подключение к GPS…</string>
+    <string name="recording_start_button">Начать запись маршрута</string>
+    <string name="recording_stop_button">Остановить запись маршрута</string>
     <string name="navigation_gps_no_permission">Требуется доступ к точной геолокации</string>
     <!-- # Кодекс: переключатель нового сценария озвучивания за два километра. -->
     <string name="detailed_advance_warning">Подробное предупреждение за 2 км</string>
@@ -286,9 +300,28 @@
     <item type="id" name="warning_save_running" />
     <string name="warning_choose_section">На каком участке сохранить предупреждение?</string>
     <string name="warning_section_range">Начало — %1$s\nКонец — %2$s</string>
+    <string name="warning_list_no_route">Без привязки к маршруту</string>
+    <string name="warning_editor_choose_route">Выбрать маршрут для новых записей</string>
+    <string name="warning_editor_current_route">Маршрут для новых записей\n%1$s</string>
+    <string name="warning_editor_no_routes">Сначала добавьте маршрут в разделе «Маршруты»</string>
+    <string name="warning_editor_duplicate_title">%1$s (№%2$d)</string>
+    <string name="warning_card_kilometer">км</string>
+    <string name="warning_card_speed_unit">км/ч</string>
+    <string name="warning_card_start">Начало</string>
+    <string name="warning_card_end">Конец</string>
+    <string name="warning_list_missing_route">Маршрут №%1$d недоступен</string>
+    <string name="warning_list_waiting_route">Ожидание загрузки маршрута\n%1$s</string>
+    <string name="track_import_restored">Маршрут загружен, прежние предупреждения и поправки снова доступны.</string>
+    <string name="route_import_already_running">Маршрут уже загружается. Дождитесь окончания и начните загрузку следующего.</string>
+    <string name="warning_list_section_number">Участок %1$d</string>
     <string name="warning_address_invalid">Проверьте километр и пикет предупреждения.</string>
+    <string name="limitation_write_failed">Не удалось сохранить ограничение скорости. Попробуйте ещё раз.</string>
+    <string name="limitation_update_missing">Ограничение не обновилось. Проверьте, есть ли оно ещё в списке.</string>
+    <string name="limitation_address_required">Укажите начало и конец ограничения.</string>
+    <string name="limitation_picket_range">Пикет должен быть от 1 до 10.</string>
+    <string name="limitation_address_order">Проверьте порядок начала и конца ограничения.</string>
     <string name="warning_address_absent">Этот адрес или порядок границ отсутствует на выбранном маршруте.</string>
     <string name="warning_route_unavailable">Не удалось проверить предупреждение по выбранному маршруту.</string>
-    <string name="warning_unresolved">Уточните участок для сохранённых предупреждений (%1$d).</string>
+    <string name="warning_unresolved">Не удалось привязать предупреждения к маршруту (%1$d). Проверьте адреса и участки.</string>
     <string name="unsupported_limitation_speed">Скорость недоступна. Выберите одно из значений — %1$s км/ч.</string>
 </resources>

@@ -2,6 +2,7 @@ package com.mikhail_ryumkin_r.my_gps_assistant.db.brake
 
 import android.annotation.SuppressLint
 import com.mikhail_ryumkin_r.my_gps_assistant.db.PointSaveResult
+import com.mikhail_ryumkin_r.my_gps_assistant.db.PointWarningChanges
 import com.mikhail_ryumkin_r.my_gps_assistant.db.savePointWarning
 import android.content.ContentValues
 import android.content.Context
@@ -80,7 +81,7 @@ class MyDbManagerBrake(context: Context) {
 
     fun deleteDbDataBrakeChet(idBrakeChet: Int){
         val selection = BaseColumns._ID + "=$idBrakeChet"
-        db?.delete(MyDbNameClass.TABLE_NAME_BRAKE_CHET, selection, null)
+        if ((db?.delete(MyDbNameClass.TABLE_NAME_BRAKE_CHET, selection, null) ?: 0) > 0) PointWarningChanges.changed()
     }
 
     //---------------------------------------------------------------------------------------------------//
@@ -141,7 +142,7 @@ class MyDbManagerBrake(context: Context) {
 
     fun deleteDbDataBrakeNechet(idBrakeNechet: Int){
         val selection = BaseColumns._ID + "=$idBrakeNechet"
-        db?.delete(MyDbNameClass.TABLE_NAME_BRAKE_NECHET, selection, null)
+        if ((db?.delete(MyDbNameClass.TABLE_NAME_BRAKE_NECHET, selection, null) ?: 0) > 0) PointWarningChanges.changed()
     }
 
     //---------------------------------------------------------------------------------------------------//

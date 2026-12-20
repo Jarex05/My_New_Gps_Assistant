@@ -41,7 +41,7 @@ internal class OfflineLimitationVoice(private val context: Context) {
         }
     }
 
-    suspend fun speak(text: String, kilometer: Int? = null, canStart: () -> Boolean = { true }): Boolean {
+    suspend fun speak(text: String, kilometer: Int? = null, canStart: suspend () -> Boolean = { true }): Boolean {
         stop()
         val request = generation
         return try {
@@ -61,7 +61,7 @@ internal class OfflineLimitationVoice(private val context: Context) {
             val pcm = withContext(Dispatchers.IO) {
                 openFragmentArchive().use { archive -> cache.render(text, archive, continuous) }
             }
-            if (request != generation || pcm.isEmpty() || !canStart()) return false
+            if (request != generation || pcm.isEmpty() || !canStart() || request != generation) return false
             play(pcm)
         } catch (e: CancellationException) {
             throw e

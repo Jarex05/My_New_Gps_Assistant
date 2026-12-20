@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database (entities = [TrackItemChet::class, RecordingDraftPoint::class], version = 3, exportSchema = false)
+@Database(entities = [TrackItemChet::class, RecordingDraftPoint::class, RemovedRoute::class, RecordingDraftGap::class], version = 5, exportSchema = false)
 abstract class MainDb : RoomDatabase() {
 
     abstract fun getDao(): DaoInterface
@@ -26,6 +26,25 @@ abstract class MainDb : RoomDatabase() {
                 )
             }
         }
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS removed_routes (" +
+                        "routeId INTEGER NOT NULL PRIMARY KEY, title TEXT NOT NULL, " +
+                        "pointsDigest BLOB NOT NULL, fromCatalog INTEGER NOT NULL)"
+                )
+            }
+        }
+
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS recording_draft_gaps (" +
+                        "meters REAL NOT NULL, durationMillis INTEGER NOT NULL, " +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)"
+                )
+            }
+        }
 
         @Volatile
         var INSTANCE: MainDb? = null
@@ -35,7 +54,7 @@ abstract class MainDb : RoomDatabase() {
                     context.applicationContext,
                     MainDb::class.java,
                     "GpsAssistant.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
                 INSTANCE = instance
                 return instance
             }

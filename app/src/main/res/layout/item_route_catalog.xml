@@ -25,7 +25,7 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/catalog_import"
-        android:layout_width="72dp"
+        android:layout_width="112dp"
         android:layout_height="48dp"
         android:paddingStart="8dp"
         android:paddingEnd="8dp"

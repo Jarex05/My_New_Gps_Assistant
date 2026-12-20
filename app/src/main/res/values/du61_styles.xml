@@ -1,0 +1,7 @@
+<resources>
+    <style name="Du61PresetAction">
+        <item name="android:textColor">@color/du61_preview_text</item>
+        <item name="backgroundTint">@color/du61_preview_button</item>
+    </style>
+    <style name="Du61OtherAction" />
+</resources>

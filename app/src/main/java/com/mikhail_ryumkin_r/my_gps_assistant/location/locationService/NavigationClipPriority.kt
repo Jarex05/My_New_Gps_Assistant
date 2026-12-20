@@ -27,3 +27,5 @@ internal enum class NavigationClipPriority(val precedesAdvanceWarning: Boolean) 
         }
     }
 }
+
+internal fun navigationClipPlaybackIntervalMillis(durationMillis: Long): Long = durationMillis.coerceAtLeast(8_000L)

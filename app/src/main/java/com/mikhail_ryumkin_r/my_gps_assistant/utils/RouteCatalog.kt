@@ -17,5 +17,8 @@ internal object RouteCatalog {
         }
     }
 
+    fun containsTitle(assets: AssetManager, title: String): Boolean =
+        read(assets).any { it.title == title }
+
     fun assetPath(route: Route): String = "$DIRECTORY/${route.file}"
 }

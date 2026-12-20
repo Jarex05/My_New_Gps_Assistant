@@ -15,7 +15,8 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
     data class Update(
         val distanceMeters: Float,
         val recordPoint: Boolean,
-        val speedMetersPerSecond: Float
+        val speedMetersPerSecond: Float,
+        val gapMillis: Long? = null,
     )
 
     private var latestTimestamp = 0L
@@ -45,7 +46,8 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
             confirmedMovement = false
             distanceSincePoint = 0f
             if (previous == null) lastRecordedPoint = fix.point
-            return Update(0f, recordPoint = previous == null, speedMetersPerSecond = speed ?: 0f)
+            return Update(0f, recordPoint = previous == null, speedMetersPerSecond = speed ?: 0f,
+                gapMillis = previous?.let { unrecordedGapMillis(it, fix, speed) })
         }
 
         val seconds = secondsBetween(previous, fix)
@@ -87,6 +89,15 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
             0f
         }
         return Update(distance, recordPoint, recordedSpeed)
+    }
+
+    private fun unrecordedGapMillis(previous: Fix<T>, current: Fix<T>, speed: Float?): Long? {
+        val durationNanos = current.elapsedRealtimeNanos - previous.elapsedRealtimeNanos
+        val estimatedMeters = when (val previousSpeed = reliableSpeed(previous)) {
+            null -> speed?.let { it * (durationNanos / 1_000_000_000.0) }
+            else -> ((previousSpeed + (speed ?: previousSpeed)) / 2.0) * (durationNanos / 1_000_000_000.0)
+        } ?: distanceBetween(previous.point, current.point).toDouble()
+        return (durationNanos / 1_000_000).takeIf { estimatedMeters.isFinite() && estimatedMeters >= 100.0 }
     }
 
     private fun reliableSpeed(fix: Fix<T>): Float? {
@@ -188,3 +199,6 @@ internal class RecordingGpsFilter<T>(private val distanceBetween: (T, T) -> Floa
         const val MIN_POINT_SPACING_METERS = 2f
     }
 }
+
+internal fun skipsCompleteRecordingPicket(previousMeters: Double, currentMeters: Double): Boolean =
+    abs(kotlin.math.floor(currentMeters / 100) - kotlin.math.floor(previousMeters / 100)) >= 2.0

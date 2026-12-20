@@ -36,9 +36,9 @@ internal data class Du61Row(
     val conditions: String = "",
 )
 
-internal data class Du61Match(val limit: Du61Limit, val source: Du61Row, val speedFromSignalColumn: Boolean)
+internal data class Du61Match(val limit: Du61Limit, val source: Du61Row, val speedFromSignalColumn: Boolean, val rowNumber: Int)
 
-internal data class Du61Pantograph(val point: Du61Point, val source: Du61Row)
+internal data class Du61Pantograph(val point: Du61Point, val source: Du61Row, val rowNumber: Int)
 
 internal data class Du61Selection(
     val matches: List<Du61Match>,
@@ -142,7 +142,7 @@ internal object Du61Parser {
         val pantographs = mutableListOf<Du61Pantograph>()
         var unsupportedSpeeds = 0
 
-        for (row in rows) {
+        for ((index, row) in rows.withIndex()) {
             val place = normalize(row.place)
             if (crossoverPattern.containsMatchIn(place)) continue
             val tracks = trackPattern.findAll(place)
@@ -160,7 +160,7 @@ internal object Du61Parser {
             val signalSpeed = readSpeed(row.signalSpeed)
             val (start, end) = if (direction == Du61Direction.EVEN) low to high else high to low
             if (start.km in kilometers && lowerPantograph.matches(normalize(row.conditions).trim())) {
-                pantographs.add(Du61Pantograph(start, row))
+                pantographs.add(Du61Pantograph(start, row, index + 1))
             }
             fun addSpeed(speed: Int?, fromSignal: Boolean) {
                 if (speed == null || speed !in speeds) return
@@ -168,20 +168,18 @@ internal object Du61Parser {
                     unsupportedSpeeds++
                     return
                 }
-                matches.add(Du61Match(Du61Limit(start, end, speed), row, speedFromSignalColumn = fromSignal))
+                matches.add(Du61Match(Du61Limit(start, end, speed), row, fromSignal, index + 1))
             }
             if (regularSpeed != signalSpeed) addSpeed(regularSpeed, fromSignal = false)
             addSpeed(signalSpeed, fromSignal = true)
         }
 
-        val uniqueMatches = matches.distinctBy { it.limit }
         // # Кодекс: нечётную выборку показываем и добавляем в порядке движения.
         val orderedMatches = if (direction == Du61Direction.ODD)
-            uniqueMatches.sortedWith(compareByDescending<Du61Match> { it.limit.start }.thenByDescending { it.limit.end })
-        else uniqueMatches
-        val uniquePantographs = pantographs.distinctBy { it.point }
+            matches.sortedWith(compareByDescending<Du61Match> { it.limit.start }.thenByDescending { it.limit.end })
+        else matches
         val orderedPantographs = if (direction == Du61Direction.ODD)
-            uniquePantographs.sortedByDescending { it.point } else uniquePantographs.sortedBy { it.point }
+            pantographs.sortedByDescending { it.point } else pantographs.sortedBy { it.point }
         return Du61Selection(orderedMatches, unsupportedSpeeds, orderedPantographs)
     }
 

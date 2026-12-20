@@ -1,5 +1,6 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.location.locationService
 
+import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.TrackItemChet
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFilePoint
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.routeGeometryDistance
 import kotlin.math.abs
@@ -16,6 +17,9 @@ internal enum class RouteWarningProfile(private vararg val sectionNames: String)
     fun sectionName(index: Int): String = sectionNames.getOrNull(index) ?: "Участок ${index + 1}"
 
     companion object {
+        fun forTrack(track: TrackItemChet?): RouteWarningProfile? =
+            forTitle(track?.takeIf { it.fromCatalog }?.title)
+
         fun forTitle(title: String?): RouteWarningProfile? =
             when (title?.lowercase()?.filter(Char::isLetter)) {
                 "москвасанктпетербург" -> PETERSBURG
@@ -34,6 +38,7 @@ internal data class WarningAddress(val kilometer: Int, val picket: Int) {
 }
 
 internal data class WarningRangeSections(val start: Int, val finish: Int)
+internal data class Du61RangeChoice(val sections: WarningRangeSections, val reverseAddresses: Boolean)
 
 internal class RouteWarningDistance private constructor(
     private val mileage: IntArray,
@@ -61,6 +66,14 @@ internal class RouteWarningDistance private constructor(
         if (!address.isValid) emptyList() else sections.indices.filter {
             availableMeters(address, sections[it]) != null
         }
+
+    fun isInMileageGap(address: WarningAddress): Boolean {
+        if (!address.isValid) return false
+        val ranges = mileageRanges()
+        val before = ranges.any { it.last < address.firstMeter }
+        val after = ranges.any { it.first > address.firstMeter + 98 }
+        return before && after && sectionsFor(address).isEmpty()
+    }
 
     fun resolve(
         address: WarningAddress,
@@ -134,6 +147,40 @@ internal class RouteWarningDistance private constructor(
                 }
             }
         }
+    }
+
+    fun duplicateRangeSections(start: WarningAddress, finish: WarningAddress, reverse: Boolean): List<Int> {
+        val common = sectionsFor(start).intersect(sectionsFor(finish).toSet())
+        if (common.size < 2) return emptyList()
+        return common.filter { resolveRange(start, finish, it, reverse, it) != null }
+            .takeIf { it.size > 1 }.orEmpty()
+    }
+
+    fun repeatedAddressRangeSections(
+        start: WarningAddress,
+        finish: WarningAddress,
+        reverse: Boolean,
+    ): List<WarningRangeSections>? {
+        if (sectionsFor(start).size <= 1 && sectionsFor(finish).size <= 1) return null
+        val sameSectionChoices = duplicateRangeSections(start, finish, reverse)
+        if (sameSectionChoices.isNotEmpty()) {
+            return sameSectionChoices.map { WarningRangeSections(it, it) }
+        }
+        return rangeSections(start, finish, reverse)
+    }
+
+    fun du61ResetRangeChoices(
+        start: WarningAddress,
+        finish: WarningAddress,
+        reverse: Boolean,
+    ): List<Du61RangeChoice> {
+        val direct = rangeSections(start, finish, reverse)
+        // Keep the existing meaning of a range within one kilometer when it fits one section.
+        if (start.kilometer == finish.kilometer && direct.any { it.start == it.finish }) return emptyList()
+        val reversed = rangeSections(finish, start, reverse).filter { it.start != it.finish }
+        if (reversed.isEmpty() && direct.none { it.start != it.finish }) return emptyList()
+        return direct.map { Du61RangeChoice(it, reverseAddresses = false) } +
+            reversed.map { Du61RangeChoice(it, reverseAddresses = true) }
     }
 
     private fun availableMeters(address: WarningAddress, section: IntRange): IntRange? {

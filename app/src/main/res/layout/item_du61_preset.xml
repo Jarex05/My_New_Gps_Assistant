@@ -21,22 +21,22 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:textColor="@color/screen_text"
             android:textStyle="bold" />
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/applyPreset"
+            style="@style/Du61PresetAction"
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="2"
             android:maxLines="2"
             android:stateListAnimator="@null"
             android:text="@string/du61_apply_preset"
-            android:textColor="@color/du61_preview_text"
             android:textAllCaps="false"
             app:autoSizeTextType="uniform"
             app:autoSizeMinTextSize="10sp"
-            app:autoSizeMaxTextSize="14sp"
-            app:backgroundTint="@color/du61_preview_button" />
+            app:autoSizeMaxTextSize="14sp" />
 
         <!-- # Кодекс: эта кнопка относится только к сохранённому пресету. -->
         <androidx.appcompat.widget.AppCompatImageButton
@@ -46,7 +46,8 @@
             android:layout_marginStart="4dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/du61_delete_preset"
-            app:srcCompat="@drawable/is_delete" />
+            app:srcCompat="@drawable/is_delete"
+            app:tint="@color/screen_text" />
     </LinearLayout>
 
     <LinearLayout

@@ -5,6 +5,8 @@
     <color name="file_open_icon">#2748ED</color>
     <color name="screen_surface">@color/white</color>
     <color name="screen_text">@color/black</color>
+    <color name="screen_text_secondary">#515770</color>
+    <color name="screen_text_tertiary">#626B78</color>
     <color name="control_surface">@color/white</color>
     <color name="speed_reading">#F81944</color>
     <color name="limit_alert">#D32F2F</color>

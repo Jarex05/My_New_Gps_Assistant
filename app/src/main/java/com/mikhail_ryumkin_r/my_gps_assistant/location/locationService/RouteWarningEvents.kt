@@ -18,6 +18,7 @@ internal data class RouteWarningLimit(
     val binding: WarningRouteBinding?,
     val speed: Int,
     val temporary: Boolean = false,
+    val importedDu61: Boolean = false,
 )
 
 internal class RouteWarningEvents(
@@ -30,16 +31,22 @@ internal class RouteWarningEvents(
     private val nominalMileage: IntRange? = null,
 ) {
     val points = mutableListOf<MeasuredPointWarning>()
-    val limits = mutableListOf<MeasuredSpeedWarning>()
+    private val resolvedLimits = mutableListOf<MeasuredSpeedWarning>()
+    val limits: List<MeasuredSpeedWarning>
+        get() = resolvedLimits.mergeMatchingSpeedWarnings(
+            { Triple(it.start, it.end, it.limit.speed) }, { it.temporary },
+        )
     var unresolved = 0
         private set
     private var unresolvedTemporary = false
     val lastTemporaryEnd: Double?
-        get() = if (unresolvedTemporary) null else limits.asSequence().filter { it.temporary }.maxOfOrNull { it.end }
+        get() = if (unresolvedTemporary) null else resolvedLimits.asSequence().filter { it.temporary }.maxOfOrNull { it.end }
 
     fun addLimit(item: RouteWarningLimit) {
         if (item.binding != null && item.binding.routeId != routeId) return
-        val range = if (distances != null) {
+        var startAddress = item.start
+        var finishAddress = item.finish
+        var range = if (distances != null) {
             distances.resolveRange(
                 item.start, item.finish, item.binding?.section, reverse, item.binding?.finishSection,
                 corrections, correctionsBySection,
@@ -49,19 +56,47 @@ internal class RouteWarningEvents(
             val finish = nominalTarget(item.finish, end = true)
             if (start != null && finish != null && oriented(start) <= oriented(finish)) start to finish else null
         }
+        // DU-61 stores the endpoints in nominal direction order. On a section
+        // with reversed mileage growth the actual first picket can be the other one.
+        // Only reverse imports without an explicit section when both addresses
+        // uniquely belong to the same section.
+        if (range == null && item.importedDu61 && item.binding?.section == null &&
+            item.binding?.finishSection == null && distances != null
+        ) {
+            val section = distances.sectionsFor(item.start).singleOrNull()
+            if (section != null && distances.sectionsFor(item.finish).singleOrNull() == section) {
+                range = distances.resolveRange(
+                    item.finish, item.start, section, reverse, section, corrections, correctionsBySection,
+                )
+                if (range != null) {
+                    startAddress = item.finish
+                    finishAddress = item.start
+                }
+            }
+        }
         if (range == null) {
             val before = unresolved
-            checkUnresolved(item.start, item.binding, item.finish)
+            // Both addresses are on this route, even if they cannot form a range
+            // in the selected direction. Such a restriction must block completion.
+            val missedInGap = item.importedDu61 && !correctionsBySection && distances != null &&
+                (distances.isInMileageGap(item.start) || distances.isInMileageGap(item.finish))
+            val bothAddressesOnRoute = item.temporary && distances != null &&
+                distances.sectionsFor(item.start).isNotEmpty() && distances.sectionsFor(item.finish).isNotEmpty()
+            if (missedInGap || bothAddressesOnRoute) {
+                unresolved++
+            } else {
+                checkUnresolved(item.start, item.binding, item.finish)
+            }
             if (item.temporary && unresolved > before) unresolvedTemporary = true
             return
         }
         val (start, end) = range
         val length = ((abs(end - start) + 1) / 100).roundToInt().coerceAtLeast(1) * 100
         val limit = AdvanceLimitation(
-            item.speed, item.start.kilometer, item.start.picket, item.finish.kilometer, item.finish.picket,
+            item.speed, startAddress.kilometer, startAddress.picket, finishAddress.kilometer, finishAddress.picket,
             oddDirection, measuredStart = oriented(start), measuredLength = length,
         )
-        limits.add(MeasuredSpeedWarning(item.id, limit, oriented(start), oriented(end), item.temporary))
+        resolvedLimits.add(MeasuredSpeedWarning(item.id, limit, oriented(start), oriented(end), item.temporary))
     }
 
     fun addBrake(item: RouteWarningPoint) {

@@ -1,6 +1,9 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.utils
 
 import android.app.AlertDialog
+import android.view.View
+import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.RecordingDraftGap
+import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.recordingDistanceKm
 import android.content.Context
 import android.graphics.Color
 import android.util.Log
@@ -11,7 +14,9 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.SaveDialogBinding
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 object DialogManager {
 
@@ -64,6 +69,7 @@ object DialogManager {
         context: Context,
         scope: CoroutineScope,
         distance: String,
+        gaps: List<RecordingDraftGap>,
         recovered: Boolean,
         onDismiss: () -> Unit,
         discardTrack: suspend () -> Unit,
@@ -76,6 +82,21 @@ object DialogManager {
         dialog.setCanceledOnTouchOutside(false)
         val distanceText = if (recovered) R.string.track_recovered_distance else R.string.track_save_distance
         binding.tvDistance.text = context.getString(distanceText, distance)
+        binding.recordingGpsGapNotice.visibility = if (gaps.isEmpty()) View.GONE else View.VISIBLE
+        if (gaps.isNotEmpty()) {
+            binding.recordingGpsGapNotice.text = buildString {
+                append(context.getString(R.string.recording_gps_gap_summary, gaps.size))
+                for (gap in gaps.take(3)) {
+                    append('\n')
+                    append(context.getString(R.string.recording_gps_gap_detail,
+                        recordingDistanceKm(gap.meters), (gap.durationMillis + 500) / 1000))
+                }
+                if (gaps.size > 3) {
+                    append('\n')
+                    append(context.getString(R.string.recording_gps_gap_more, gaps.size - 3))
+                }
+            }
+        }
 
         fun setSaving(saving: Boolean) {
             binding.bSave.isEnabled = !saving
@@ -95,6 +116,15 @@ object DialogManager {
             setSaving(true)
             scope.launch {
                 try {
+                    val catalogNameTaken = withContext(Dispatchers.IO) {
+                        RouteCatalog.containsTitle(context.assets, title)
+                    }
+                    if (catalogNameTaken) {
+                        setSaving(false)
+                        binding.idTrackTitle.requestFocus()
+                        binding.idTrackTitle.error = context.getString(R.string.track_save_title_in_catalog)
+                        return@launch
+                    }
                     saveTrack(title)
                 } catch (e: CancellationException) {
                     throw e

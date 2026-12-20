@@ -1,11 +1,11 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.pantograph.list
 
 import android.os.Bundle
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.WarningEditorRoutes
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
-import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -15,10 +15,13 @@ import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentListPantograph
 import com.mikhail_ryumkin_r.my_gps_assistant.db.pantograph.MyDbManagerPantograph
 import androidx.lifecycle.lifecycleScope
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.loadWarningRouteLabels
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.revealSavedWarning
 import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
 class ListPantographFragmentChet : Fragment() {
+    private lateinit var warningRoutes: WarningEditorRoutes
     private lateinit var binding: FragmentListPantographChetBinding
     private lateinit var myDbManagerPantograph: MyDbManagerPantograph
     private val adapterPantographChet = AdapterPantographChet(ArrayList(), this)
@@ -30,7 +33,7 @@ class ListPantographFragmentChet : Fragment() {
         binding = FragmentListPantographChetBinding.inflate(inflater, container, false)
 
         binding.fbAddPantographChet.onEditorClick(R.id.listPantographFragmentChet) {
-            findNavController().navigate(R.id.action_listPantographFragmentChet_to_addPantographFragmentChet)
+            warningRoutes.openForm(R.id.action_listPantographFragmentChet_to_addPantographFragmentChet)
         }
 
         return binding.root
@@ -38,6 +41,7 @@ class ListPantographFragmentChet : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        warningRoutes = WarningEditorRoutes(this, binding.warningEditorRouteButton)
         init(view)
         myDbManagerPantograph.openDb()
         closeAfterViewJobs(myDbManagerPantograph::closeDb)
@@ -58,7 +62,9 @@ class ListPantographFragmentChet : Fragment() {
 
     private fun fillAdapter() {
         viewLifecycleOwner.lifecycleScope.launch {
-            adapterPantographChet.updatePantographChet(myDbManagerPantograph.readDbDataPantographChet())
+            val rows = myDbManagerPantograph.readDbDataPantographChet()
+            adapterPantographChet.updatePantographChet(rows, requireContext().loadWarningRouteLabels(rows.map { it.warningRoute }))
+            revealSavedWarning(binding.rcPantographChet, adapterPantographChet::positionOf)
         }
     }
 

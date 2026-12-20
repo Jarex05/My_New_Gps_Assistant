@@ -24,6 +24,18 @@
             app:layout_constraintStart_toStartOf="@+id/idTrackTitle"
             app:layout_constraintTop_toBottomOf="@+id/idTrackTitle" />
 
+        <TextView
+            android:id="@+id/recordingGpsGapNotice"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="12dp"
+            android:textColor="@color/screen_text"
+            android:visibility="gone"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/tvDistance" />
+
         <LinearLayout
             android:id="@+id/linearLayout"
             android:layout_width="0dp"
@@ -35,7 +47,7 @@
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/tvDistance"
+            app:layout_constraintTop_toBottomOf="@id/recordingGpsGapNotice"
             app:layout_constraintVertical_bias="0.0">
 
             <Button

@@ -11,6 +11,7 @@ import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentAddRedacktorNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.redacktor.MyDbManagerRedacktor
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.redacktorValidationError
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.watchRedacktorCorrection
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import kotlin.math.min
 
@@ -37,6 +38,8 @@ class AddRedacktorFragmentNechet : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        binding.edMinusRedacktorNechet.watchRedacktorCorrection()
+        binding.edPlusRedacktorNechet.watchRedacktorCorrection()
         init(view)
     }
 

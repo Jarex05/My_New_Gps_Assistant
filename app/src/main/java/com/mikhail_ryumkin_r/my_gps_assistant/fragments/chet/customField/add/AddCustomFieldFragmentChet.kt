@@ -2,6 +2,7 @@ package com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.customField.add
 
 import android.location.Location
 import android.os.Bundle
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.WarningEditorRoutes
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
@@ -27,6 +28,7 @@ import kotlin.text.ifEmpty
 class AddCustomFieldFragmentChet : Fragment() {
 
     private lateinit var myDbManagerCustomField: MyDbManagerCustomField
+    private lateinit var warningRoutes: WarningEditorRoutes
     private lateinit var binding: FragmentAddCustomFieldChetBinding
     private lateinit var spinner: Spinner
     private var textSpinner = ""
@@ -68,6 +70,7 @@ class AddCustomFieldFragmentChet : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        warningRoutes = WarningEditorRoutes(this, binding.warningEditorRouteButton, inForm = true)
         init(view)
         myDbManagerCustomField.openDb()
         closeAfterViewJobs(myDbManagerCustomField::closeDb)
@@ -86,6 +89,7 @@ class AddCustomFieldFragmentChet : Fragment() {
         savePointFromEditor(
             WarningAddress(startKm, startPk),
             oddDirection = false,
+            newWarningRouteId = warningRoutes.routeForSave() ?: return,
             destination = R.id.action_addCustomFieldFragmentChet_to_listCustomFieldFragmentChet,
         ) { route ->
             myDbManagerCustomField.insertToDbCustomFieldChet(startKm, startPk, customField, warningRoute = route)

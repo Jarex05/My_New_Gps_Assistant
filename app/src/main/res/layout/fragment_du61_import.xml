@@ -6,6 +6,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
+    android:background="@color/screen_surface"
     android:paddingStart="@dimen/responsive_screen_padding"
     android:paddingEnd="@dimen/responsive_screen_padding"
     tools:context=".fragments.Du61ImportFragment">
@@ -27,8 +28,9 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <Button
+                <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/selectPdf"
+                    style="@style/Du61OtherAction"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/du61_select_pdf"
@@ -51,6 +53,15 @@
                     android:contentDescription="@string/du61_filter_help_title"
                     android:src="@android:drawable/ic_menu_help" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/importRouteName"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:accessibilityLiveRegion="polite"
+                android:textColor="@color/screen_text"
+                android:visibility="gone" />
 
             <RadioGroup
                 android:id="@+id/direction"
@@ -103,6 +114,7 @@
 
             <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/addPreset"
+                style="@style/Du61OtherAction"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:text="@string/du61_add_preset"
@@ -112,6 +124,7 @@
 
     <androidx.appcompat.widget.AppCompatButton
         android:id="@+id/deleteImported"
+        style="@style/Du61OtherAction"
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:maxLines="2"

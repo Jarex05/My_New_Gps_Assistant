@@ -45,6 +45,20 @@ class LongTrackTest {
     }
 
     @Test
+    fun rematchesTheRouteAfterAnOffRouteGpsFix() {
+        val source = "gps_tracker#Путь#1#55.0,37.0,100/55.001,37.0,200/55.002,37.0,300/"
+        val track = LongTrack.import(folder.root, StringReader(source)) {}
+        val indexed = LongTrack.read(checkNotNull(LongTrack.fileFor(folder.root, track.geoPoints)))
+        fun fix(latitude: Double) = indexed.matchPosition(
+            latitude, 37.0, { lat, _ -> (kotlin.math.abs(latitude - lat) * 111_000).toFloat() },
+            oddDirection = false, trainLengthMeters = 0f,
+        )
+        assertEquals(100f, fix(55.0)?.distance)
+        assertNull(fix(55.05))
+        assertEquals(300f, fix(55.002)?.distance)
+    }
+
+    @Test
     fun keepsVisibleBendsAndDoesNotJoinSeparatedPieces() {
         val input = "gps_tracker#Путь#4#" +
             "55.1,37.0,1/55.12,37.025,2/" + "55.11,37.03,3/".repeat(1022) +

@@ -21,33 +21,28 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentRoutesBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.TrackAdapter
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.TrackItemChet
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MileageBackupRoute
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.MyLocationService
 import com.mikhail_ryumkin_r.my_gps_assistant.mainViewModels.MainViewModel
+import com.mikhail_ryumkin_r.my_gps_assistant.mainViewModels.RouteImporter
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.LongTrack
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.RouteCatalog
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.TrackFileFormat
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.openFragment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FilterInputStream
 import java.io.IOException
-import java.io.InputStream
-import java.io.InputStreamReader
-import java.util.zip.GZIPInputStream
 
 class RoutesFragment : Fragment(), TrackAdapter.Listener {
 
     private lateinit var binding: FragmentRoutesBinding
     private lateinit var adapter: TrackAdapter
     private var trackItem: TrackItemChet? = null
-    private var importJob: Job? = null
 
     private val model: MainViewModel by activityViewModels {
         MainViewModel.ViewModelFactory((requireContext().applicationContext as MainApp).database)
@@ -80,7 +75,7 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
             checkActive()
             val stream = resolver.openInputStream(uri)
                 ?: throw IOException("Файловый провайдер не открыл поток")
-            ImportSource(stream, size)
+            RouteImporter.Source(stream, size)
         }
     }
 
@@ -97,135 +92,42 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
             Toast.makeText(context, R.string.route_catalog_unavailable, Toast.LENGTH_SHORT).show()
             return
         }
-        importTrack(fromCatalog = true) { checkActive ->
+        importTrack(catalogTitle = route.title) { checkActive ->
             checkActive()
-            ImportSource(assets.open(RouteCatalog.assetPath(route)), route.bytes, compressed = true)
+            RouteImporter.Source(assets.open(RouteCatalog.assetPath(route)), route.bytes, compressed = true)
         }
     }
 
     private fun importTrack(
-        fromCatalog: Boolean = false,
-        openSource: (checkActive: () -> Unit) -> ImportSource,
+        catalogTitle: String? = null,
+        openSource: (checkActive: () -> Unit) -> RouteImporter.Source,
     ) {
-        if (importJob?.isCompleted == false) return
-        val context = requireContext().applicationContext
-        val views = binding
-        val progress = MutableStateFlow<ImportProgress?>(null)
-        views.routeImportProgress.visibility = View.VISIBLE
-        views.routeImportBar.isIndeterminate = true
-        views.routeImportStatus.setText(
-            if (fromCatalog) R.string.route_catalog_opening else R.string.route_import_opening,
-        )
-        views.routeImportCancel.isEnabled = true
-        views.idFileInOpen.isEnabled = false
-        var cancelledByUser = false
-
-        val job = viewLifecycleOwner.lifecycleScope.launch {
-            val updates = launch {
-                progress.collect { state ->
-                    if (state == null || !views.routeImportCancel.isEnabled) return@collect
-                    val size = state.totalBytes
-                    views.routeImportBar.isIndeterminate = size == null
-                    if (size != null) {
-                        val percent = (100.0 * state.bytesRead / size).toInt().coerceIn(0, 99)
-                        views.routeImportBar.progress = percent
-                        views.routeImportStatus.text = context.getString(R.string.route_import_percent, percent)
-                    } else {
-                        val sizeRead = Formatter.formatFileSize(context, state.bytesRead)
-                        views.routeImportStatus.text = context.getString(R.string.route_import_bytes, sizeRead)
-                    }
-                }
-            }
-            val result = try {
-                withContext(Dispatchers.IO) {
-                    val jobContext = currentCoroutineContext()
-                    var file: File? = null
-                    var saved = false
-                    try {
-                        jobContext.ensureActive()
-                        val source = openSource(jobContext::ensureActive)
-                        val track = source.stream.use { stream ->
-                            progress.value = ImportProgress(0, source.bytes)
-                            val counted = ImportProgressStream(stream, jobContext::ensureActive) { bytes ->
-                                progress.value = ImportProgress(bytes, source.bytes)
-                            }
-                            val input = if (source.compressed) GZIPInputStream(counted, 64 * 1024) else counted
-                            InputStreamReader(input, Charsets.UTF_8.newDecoder()).use { reader ->
-                                val route = LongTrack.import(context.filesDir, reader, jobContext::ensureActive)
-                                file = LongTrack.fileFor(context.filesDir, route.geoPoints)
-                                route
-                            }
-                        }
-                        withContext(Dispatchers.Main.immediate) {
-                            views.routeImportCancel.isEnabled = false
-                            views.routeImportBar.isIndeterminate = true
-                            views.routeImportStatus.setText(R.string.route_import_saving)
-                        }
-                        // # Кодекс: При отмене сохраняем согласованность записи в базе и готового файла.
-                        withContext(NonCancellable) {
-                            model.insertTrack(track.copy(fromCatalog = fromCatalog))
-                            saved = true
-                        }
-                    } finally {
-                        if (!saved) file?.delete()
-                    }
-                }
-                R.string.track_import_success
-            } catch (e: CancellationException) {
-                if (cancelledByUser) Toast.makeText(context, R.string.route_import_cancelled, Toast.LENGTH_SHORT).show()
-                throw e
-            } catch (e: IllegalArgumentException) {
-                R.string.track_import_invalid
-            } catch (e: Exception) {
-                Log.w("RoutesFragment", "Не удалось импортировать маршрут", e)
-                R.string.track_import_failed
-            } finally {
-                updates.cancel()
-                views.routeImportProgress.visibility = View.GONE
-                views.routeImportCancel.setOnClickListener(null)
-                views.idFileInOpen.isEnabled = true
-            }
-            Toast.makeText(context, result, Toast.LENGTH_SHORT).show()
-        }
-        importJob = job
-        views.routeImportCancel.setOnClickListener {
-            cancelledByUser = true
-            views.routeImportCancel.isEnabled = false
-            views.routeImportBar.isIndeterminate = true
-            views.routeImportStatus.setText(R.string.route_import_cancelling)
-            job.cancel()
-        }
+        if (model.deletingTracks.isNotEmpty()) return
+        model.routeImporter.start(requireContext(), catalogTitle, openSource)
     }
 
-    private data class ImportProgress(val bytesRead: Long, val totalBytes: Long?)
-    private data class ImportSource(val stream: InputStream, val bytes: Long?, val compressed: Boolean = false)
-
-    private class ImportProgressStream(
-        input: InputStream,
-        private val checkActive: () -> Unit,
-        private val publish: (Long) -> Unit,
-    ) : FilterInputStream(input) {
-        private var bytesRead = 0L
-        private var nextUpdate = 1L
-
-        override fun read(): Int {
-            checkActive()
-            return super.read().also { if (it >= 0) advance(1) else publish(bytesRead) }
-        }
-
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            checkActive()
-            return super.read(buffer, offset, length).also {
-                if (it > 0) advance(it) else if (it < 0) publish(bytesRead)
+    private fun showImportProgress(progress: RouteImporter.Progress?) = with(binding) {
+        routeImportProgress.visibility = if (progress == null) View.GONE else View.VISIBLE
+        routeImportCancel.isEnabled = progress is RouteImporter.Progress.Opening || progress is RouteImporter.Progress.Reading
+        routeImportBar.isIndeterminate = (progress as? RouteImporter.Progress.Reading)?.totalBytes == null
+        when (progress) {
+            is RouteImporter.Progress.Opening -> routeImportStatus.setText(
+                if (progress.fromCatalog) R.string.route_catalog_opening else R.string.route_import_opening,
+            )
+            is RouteImporter.Progress.Reading -> {
+                val total = progress.totalBytes
+                if (total == null) {
+                    val size = Formatter.formatFileSize(root.context, progress.bytesRead)
+                    routeImportStatus.text = getString(R.string.route_import_bytes, size)
+                } else {
+                    val percent = (100.0 * progress.bytesRead / total).toInt().coerceIn(0, 99)
+                    routeImportBar.progress = percent
+                    routeImportStatus.text = getString(R.string.route_import_percent, percent)
+                }
             }
-        }
-
-        private fun advance(count: Int) {
-            bytesRead += count
-            if (bytesRead >= nextUpdate) {
-                publish(bytesRead)
-                nextUpdate = bytesRead + 256L * 1024
-            }
+            RouteImporter.Progress.Cancelling -> routeImportStatus.setText(R.string.route_import_cancelling)
+            RouteImporter.Progress.Saving -> routeImportStatus.setText(R.string.route_import_saving)
+            null -> Unit
         }
     }
 
@@ -279,7 +181,11 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
         initRcView()
         getTracks()
         binding.idFileInOpen.setOnClickListener {
-            importChooser.launch("*/*")
+            if (!model.routeImporter.rejectIfBusy(requireContext())) importChooser.launch("*/*")
+        }
+        binding.routeImportCancel.setOnClickListener { model.routeImporter.cancel() }
+        viewLifecycleOwner.lifecycleScope.launch {
+            model.routeImporter.progress.collect(::showImportProgress)
         }
         arguments?.getString(CATALOG_ASSET)?.let { asset ->
             arguments?.remove(CATALOG_ASSET)
@@ -301,6 +207,8 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
     }
 
     override fun onClick(track: TrackItemChet, type: TrackAdapter.ClickType) {
+        val routeId = track.id ?: return
+        if (routeId in model.deletingTracks) return
         when (type) {
             TrackAdapter.ClickType.SAVE -> {
                 if (track.fromCatalog) return
@@ -308,11 +216,38 @@ class RoutesFragment : Fragment(), TrackAdapter.Listener {
                 exportChooser.launch(null)
             }
             TrackAdapter.ClickType.DELETE -> {
+                if (model.routeImporter.progress.value != null) return
                 val context = requireContext().applicationContext
+                model.deletingTracks.add(routeId)
                 lifecycleScope.launch {
-                    withContext(Dispatchers.IO + NonCancellable) {
-                        model.deleteTrack(track)
-                        LongTrack.fileFor(context.filesDir, track.geoPoints)?.delete()
+                    try {
+                        val pointsDigest = withContext(Dispatchers.IO) {
+                            val job = currentCoroutineContext()
+                            try {
+                                MileageBackupRoute.forTrack(context.filesDir, track, job::ensureActive).pointsDigest
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w("RoutesFragment", "Не удалось сверить удаляемую карту", e)
+                                null
+                            }
+                        }
+                        withContext(NonCancellable) {
+                            model.deleteTrack(track, pointsDigest)
+                            if (!MyLocationService.launcher.starting || model.currentTrack.value == null) {
+                                MyLocationService.stopNavigationForRemovedRoute(context, routeId)
+                            }
+                            withContext(Dispatchers.IO) {
+                                LongTrack.fileFor(context.filesDir, track.geoPoints)?.delete()
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("RoutesFragment", "Не удалось удалить маршрут", e)
+                        Toast.makeText(context, R.string.track_delete_failed, Toast.LENGTH_SHORT).show()
+                    } finally {
+                        model.deletingTracks.remove(routeId)
                     }
                 }
             }

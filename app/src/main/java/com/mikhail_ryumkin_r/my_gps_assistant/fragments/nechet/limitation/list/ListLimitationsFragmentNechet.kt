@@ -1,12 +1,11 @@
 package com.mikhail_ryumkin_r.my_gps_assistant.fragments.nechet.limitation.list
 
 import android.os.Bundle
-import android.util.Log
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.WarningEditorRoutes
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
-import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -14,13 +13,15 @@ import com.mikhail_ryumkin_r.my_gps_assistant.R
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentListLimitationsNechetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
-import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import androidx.lifecycle.lifecycleScope
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.closeAfterViewJobs
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.loadWarningRouteLabels
+import com.mikhail_ryumkin_r.my_gps_assistant.fragments.revealSavedWarning
 import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
 class ListLimitationsFragmentNechet : Fragment() {
+    private lateinit var warningRoutes: WarningEditorRoutes
     private lateinit var binding: FragmentListLimitationsNechetBinding
     private lateinit var myDbManagerLimitations: MyDbManagerLimitations
     private val adapterLimitationsNechet = AdapterLimitationsNechet(ArrayList(), this)
@@ -32,7 +33,7 @@ class ListLimitationsFragmentNechet : Fragment() {
         binding = FragmentListLimitationsNechetBinding.inflate(inflater, container, false)
 
         binding.fbAddLimitationsNechet.onEditorClick(R.id.listLimitationsFragmentNechet) {
-            findNavController().navigate(R.id.action_listLimitationsFragmentNechet_to_addLimitationsFragmentNechet)
+            warningRoutes.openForm(R.id.action_listLimitationsFragmentNechet_to_addLimitationsFragmentNechet)
         }
 
         return binding.root
@@ -40,6 +41,7 @@ class ListLimitationsFragmentNechet : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        warningRoutes = WarningEditorRoutes(this, binding.warningEditorRouteButton)
         init(view)
         myDbManagerLimitations.openDb()
         closeAfterViewJobs(myDbManagerLimitations::closeDb)
@@ -61,11 +63,8 @@ class ListLimitationsFragmentNechet : Fragment() {
     private fun fillAdapter() {
         viewLifecycleOwner.lifecycleScope.launch {
             val rows = myDbManagerLimitations.readDbDataLimitationsNechet()
-            adapterLimitationsNechet.updateLimitationsNechet(rows)
-            val target = SharedPref.getValueNechetStart(requireActivity())
-            val index = rows.map { it.startNechet }.sortedDescending().indexOf(target)
-            binding.rcLimitationsNechet.scrollToPosition(index.coerceAtLeast(0))
-            SharedPref.setValueNechetStart(requireActivity(), 0)
+            adapterLimitationsNechet.updateLimitationsNechet(rows, requireContext().loadWarningRouteLabels(rows.map { it.warningRoute }))
+            revealSavedWarning(binding.rcLimitationsNechet, adapterLimitationsNechet::positionOf)
         }
     }
 
