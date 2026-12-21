@@ -1,10 +1,29 @@
 package com.mikhail_ryumkin_r.my_gps_assistant
 
 import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.LegacyPicketProgress
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningEvents
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.RouteWarningPoint
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.WarningAddress
+import com.mikhail_ryumkin_r.my_gps_assistant.location.locationService.atLegacyTrigger
 import org.junit.Assert.*
 import org.junit.Test
 
 class LegacyPicketProgressTest {
+    @Test
+    fun bothCommandsAreEligibleOnTheFirstFixInTheirSharedPicket() {
+        for (odd in listOf(false, true)) {
+            val events = RouteWarningEvents(null, 1, odd, nominalMileage = 0..100_000)
+            events.addBrake(RouteWarningPoint(1, WarningAddress(23, if (odd) 5 else 6), null, "Проба тормозов"))
+            events.addPantograph(RouteWarningPoint(1, WarningAddress(23, if (odd) 2 else 9), null, ""))
+            val trigger = if (odd) -22_999 else 22_001
+            val points = events.points.atLegacyTrigger(trigger, emptySet())
+            assertEquals(listOf(9, 11), points.map { it.slot })
+            assertEquals(listOf(11), events.points.atLegacyTrigger(
+                trigger, setOf(checkNotNull(points.first().playbackKey)),
+            ).map { it.slot })
+        }
+    }
+
     @Test
     fun skippedPicketReleasesEveryCategoryAndArmsTheNextInBothDirections() {
         for (odd in listOf(false, true)) {

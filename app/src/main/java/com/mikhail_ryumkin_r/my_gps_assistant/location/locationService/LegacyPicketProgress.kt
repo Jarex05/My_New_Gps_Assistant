@@ -39,3 +39,10 @@ internal class LegacyPicketProgress {
         if (index >= 0) queues[index].add(address)
     }
 }
+
+/** The legacy map uses one trigger address per picket for all commands at that address. */
+internal fun List<MeasuredPointWarning>.atLegacyTrigger(
+    orientedPicket: Int, played: Set<String>,
+): List<MeasuredPointWarning> = filter {
+    it.target - it.lead == orientedPicket.toDouble() && it.playbackKey !in played
+}

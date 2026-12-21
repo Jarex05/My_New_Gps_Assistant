@@ -109,7 +109,8 @@ class MyLocationService : LifecycleService() {
     private var currentZoneId70: Int = -1
     private var currentZoneId75: Int = -1
 
-    private val deletedIds = mutableSetOf<Int>()
+    private val legacySpeedWarnings = SpeedWarningState()
+    private val speedWarningSlots = allowedSpeeds.sorted().mapIndexed { index, speed -> speed to index + 14 }.toMap()
 
     val myEndLimitationSound = mutableListOf<Int>()
 
@@ -149,15 +150,6 @@ class MyLocationService : LifecycleService() {
 
     //**********************************************
 
-    private var isOgr15 = true
-    private var isOgr25 = true
-    private var isOgr40 = true
-    private var isOgr50 = true
-    private var isOgr55 = true
-    private var isOgr60 = true
-    private var isOgr65 = true
-    private var isOgr70 = true
-    private var isOgr75 = true
 
     private var usl = 0.0F
     private var uslChet = usl
@@ -311,6 +303,7 @@ class MyLocationService : LifecycleService() {
     private lateinit var locRequest: LocationRequest
 
     private lateinit var soundPoolTreck: SoundPool
+    private val navigationSampleLoads = mutableMapOf<Int, Boolean>()
     private val trackSoundsMap = HashMap<Int, Int>()
     private val clipPriorities = mutableMapOf<Int, NavigationClipPriority>()
     private data class TemporaryLimitTail(val revision: Long, val oddDirection: Boolean, val position: Double, val limitId: Int) {
@@ -328,10 +321,12 @@ class MyLocationService : LifecycleService() {
         val retryAfterGps: Boolean = false,
         val tailReadyAt: Double? = null,
         val recoveredCommand: Boolean = false,
+        val legacySpeedZone: IntRange? = null,
     )
     private var legacyApproachLimitId: Int? = null
     private var legacySpeedingLimitId: Int? = null
     private var legacyClearedLimitId: Int? = null
+    private var playingPointClip: QueuedNavigationClip? = null
     private var clipCheckingBeforePlayback: QueuedNavigationClip? = null
     private var mileageQueueNeedsRefresh = false
     private val commandRecovery = CommandPlaybackRecovery()
@@ -353,6 +348,7 @@ class MyLocationService : LifecycleService() {
 
     private val clipQueues = NavigationClipPriority.entries.associateWith { ArrayDeque<QueuedNavigationClip>() }
     private val pendingClips = mutableListOf<Int>()
+    private val pendingClipsForLimits = mutableListOf<QueuedNavigationClip>()
     private val pendingMeasuredClips = mutableListOf<QueuedNavigationClip>()
     private val continuationClips = mutableMapOf<Int, Int>()
     private val clipDurations = mutableMapOf<Int, Long>()
@@ -420,6 +416,7 @@ class MyLocationService : LifecycleService() {
         measuredWarnings.reset()
         unresolvedRouteWarnings = 0
         activeLimitations.clear()
+        legacySpeedWarnings.clear()
         mileageCorrections = LiveMileageCorrections()
         mileageRanges = null
         mileageMarksChanged = false
@@ -660,14 +657,6 @@ class MyLocationService : LifecycleService() {
             return START_STICKY
         }
 
-        SharedPref.setValueDeleteSpeed(baseContext, 0)
-        SharedPref.setValueDeleteId(baseContext, -1)
-        SharedPref.setValueUpdateId(baseContext, 0)
-        SharedPref.setValueUpdateStartKm(baseContext, 0)
-        SharedPref.setValueUpdateStartPk(baseContext, 0)
-        SharedPref.setValueUpdateStartFinish(baseContext, 0)
-        SharedPref.setValueUpdateFinishPk(baseContext, 0)
-        SharedPref.setValueUpdateSpeed(baseContext, 0)
         myDbManagerPantograph = MyDbManagerPantograph(applicationContext)
         myDbManagerBrake = MyDbManagerBrake(applicationContext)
         myDbManagerLimitations = MyDbManagerLimitations(applicationContext)
@@ -708,6 +697,10 @@ class MyLocationService : LifecycleService() {
         soundPoolTreck = SoundPool.Builder()
             .setAudioAttributes(attributesTreck)
             .build()
+        soundPoolTreck.setOnLoadCompleteListener { _, sample, status ->
+            navigationSampleLoads[sample] = status == 0
+            audioEventsReady.trySend(Unit)
+        }
 
         // Загружаем звуки (замените R.raw.sound1 и т.д. на ваши файлы)
         val resourcesBySound = mutableMapOf<Int, Int>()
@@ -852,19 +845,16 @@ class MyLocationService : LifecycleService() {
     ) {
         val legacyTail = pendingLegacyTemporaryTail
         pendingLegacyTemporaryTail = null
-        val legacyPoints = if (legacyOdd != null) legacyPointWarnings(legacyOdd) else emptyMap()
+        val legacyPoints = if (legacyOdd != null) collectLegacyPointClips(legacyOdd) else emptyList()
         val legacyClips = pendingClips.mapNotNull { sound ->
-            val point = legacyPoints[sound]
-            if ((1..13).any { trackSoundsMap[it] == sound } && point == null) return@mapNotNull null
-            val key = point?.playbackKey
-            if (key != null && key in pointHistory.played) return@mapNotNull null
+            if ((1..13).any { trackSoundsMap[it] == sound }) return@mapNotNull null
             val limitId = if (legacyOdd == null) null else when (sound) {
                 trackSoundsMap[SPEED_APPROACH_SLOT] -> legacyApproachLimitId
                 trackSoundsMap[TAIL_CLEARANCE_SOUND_SLOT] -> legacyClearedLimitId
                 else -> legacySpeedingLimitId.takeIf { (14..22).any { slot -> trackSoundsMap[slot] == sound } }
             }
             QueuedNavigationClip(sound, temporaryTail = legacyTail.takeIf { sound == trackSoundsMap[TAIL_CLEARANCE_SOUND_SLOT] },
-                pointWarning = point, odd = legacyOdd, limitationId = limitId)
+                odd = legacyOdd, limitationId = limitId)
         }
         val retry = if (legacyOdd != null && hasAdvanceRoutePosition) {
             takeLegacyApproachesAfterFix(legacyOdd, speedKmh)
@@ -872,9 +862,10 @@ class MyLocationService : LifecycleService() {
         val retryIds = retry.mapTo(hashSetOf()) { it.limitationId }
         val clipsByPriority = (legacyClips.filterNot {
             it.soundId == trackSoundsMap[SPEED_APPROACH_SLOT] && it.limitationId in retryIds
-        } + pendingMeasuredClips + retry)
+        } + legacyPoints + pendingClipsForLimits + pendingMeasuredClips + retry)
             .groupBy { clipPriorities.getValue(it.soundId) }
         pendingClips.clear()
+        pendingClipsForLimits.clear()
         pendingMeasuredClips.clear()
         for ((priority, clips) in clipsByPriority) {
             val queue = clipQueues.getValue(priority)
@@ -884,6 +875,12 @@ class MyLocationService : LifecycleService() {
                         it.soundId == clip.soundId && it.limitationId == clip.limitationId && it.odd == clip.odd
                     }) continue
                 queue.addLast(clip)
+                if (com.mikhail_ryumkin_r.my_gps_assistant.BuildConfig.DEBUG && clip.measured == null) {
+                    clip.pointWarning?.let { Log.d(TAG, "Queued point warning: slot=${it.slot}, id=${it.id}, odd=${clip.odd}") }
+                    if (clip.legacySpeedZone != null) {
+                        Log.d(TAG, "Queued speed warning: id=${clip.limitationId}, odd=${clip.odd}")
+                    }
+                }
             }
         }
         queueAdvanceWarnings(pendingAdvance)
@@ -907,28 +904,44 @@ class MyLocationService : LifecycleService() {
         return retry
     }
 
+    private fun queueLegacySpeedWarning(
+        id: Int, start: Int, end: Int, posted: Int, odd: Boolean, speed: Float, clearance: Float,
+    ) {
+        val sound = speedWarningSlots[posted]?.let { trackSoundsMap[it] } ?: return
+        if (legacySpeedWarnings.trySchedule(
+                id, start, end, posted, odd, distance, speed * 3.6, clearance, canSchedule = true,
+            )
+        ) {
+            val validZone = if (odd) (end - clearance).toInt()..start else start..(end + clearance).toInt()
+            pendingClipsForLimits.add(QueuedNavigationClip(
+                sound, odd = odd, limitationId = id, legacySpeedZone = validZone,
+            ))
+        }
+    }
+
     private fun legacyLimitMetersAhead(limit: RouteWarningLimit, odd: Boolean): Double {
         val start = limitationPicketEdge(limit.start.kilometer, limit.start.picket, upperEdge = odd)
         return (if (odd) distance - start else start - distance).toDouble()
     }
 
-    private fun legacyPointWarnings(odd: Boolean): Map<Int, MeasuredPointWarning> {
+    private fun collectLegacyPointClips(odd: Boolean): List<QueuedNavigationClip> {
+        if (!hasAdvanceRoutePosition) return emptyList()
+        val picket = EvenRoutePicket.at(distance) ?: return emptyList()
         val route = requestedRouteId ?: NO_ROUTE
         val events = RouteWarningEvents(null, route, odd, nominalMileage = 0..MAX_ROUTE_METERS)
         addRoutePoints(events, odd)
         val position = if (odd) -distance.toDouble() else distance.toDouble()
+        val trigger = if (odd) -picket.end else picket.start
         pointHistory.update(route, odd, System.currentTimeMillis(), position, events.points)
-        if (hasAdvanceRoutePosition) restoreInterruptedCommand(odd, position, events.points)
-        else commandPosition = null
-        if (pendingClips.isEmpty()) return emptyMap()
-        val result = mutableMapOf<Int, MeasuredPointWarning>()
-        val picket = if (odd) -faktStartKmNechet else faktStartKmChet
-        for (point in events.points) {
-            if (point.target - point.lead != picket.toDouble()) continue
-            val sound = trackSoundsMap[point.slot] ?: continue
-            if (point.playbackKey != null) result[sound] = point
+        restoreInterruptedCommand(odd, position, events.points)
+        return events.points.atLegacyTrigger(trigger, pointHistory.played).mapNotNull { point ->
+            val key = point.playbackKey ?: return@mapNotNull null
+            if (listOfNotNull(clipCheckingBeforePlayback, playingPointClip).any {
+                    it.pointKey == key && it.odd == odd
+                }) return@mapNotNull null
+            val sound = trackSoundsMap[point.slot] ?: return@mapNotNull null
+            QueuedNavigationClip(sound, pointWarning = point, odd = odd)
         }
-        return result
     }
 
     private suspend fun playStandardAdvanceClip(resource: Int) {
@@ -962,6 +975,19 @@ class MyLocationService : LifecycleService() {
         if (clip.pointKey != null && (clip.odd != odd || clip.pointKey in pointHistory.played)) {
             clip.measured?.let { measuredWarnings.onClipAttempt(it, started = false) }
             return
+        }
+        when (navigationSampleLoads[clip.soundId]) {
+            null -> if (clip.soundId > 0) {
+                val queue = clipQueues.getValue(clipPriorities.getValue(clip.soundId))
+                queue.addFirst(clip)
+                audioEventsReady.receive()
+                return
+            } else return
+            false -> {
+                clip.measured?.let { measuredWarnings.onClipAttempt(it, started = false) }
+                return
+            }
+            true -> Unit
         }
         val id = clip.limitationId
         val legacyApproach = id != null && clip.measured == null && clip.soundId == trackSoundsMap[SPEED_APPROACH_SLOT]
@@ -999,10 +1025,12 @@ class MyLocationService : LifecycleService() {
             }
         }
         if (clip.measured?.let { !measuredWarnings.hasCurrentLimit(it) } == true) return
+        val zone = clip.legacySpeedZone
+        if (zone != null && distance.toDouble() !in zone.first.toDouble()..zone.last.toDouble()) return
         val soundId = clip.soundId
         val followUp = isSpeechContinuation()
         val routeAtStart = routeRevision
-        val variant = if (followUp) continuationClips[soundId] else null
+        val variant = if (followUp) continuationClips[soundId]?.takeIf { navigationSampleLoads[it] == true } else null
         val variantStream = variant?.let { soundPoolTreck.play(it, 1f, 1f, 1, 0, 1f) } ?: 0
         navigationSoundStream = if (variantStream != 0) variantStream
             else soundPoolTreck.play(soundId, 1f, 1f, 1, 0, 1f)
@@ -1030,7 +1058,12 @@ class MyLocationService : LifecycleService() {
         if (recoverable && commandKey != null) {
             commandRecovery.started(PlaybackCommand(commandKey, odd), SystemClock.elapsedRealtime() + duration)
         }
-        delay(duration)
+        if (clip.pointKey != null) playingPointClip = clip
+        try {
+            delay(duration)
+        } finally {
+            if (playingPointClip === clip) playingPointClip = null
+        }
         if (recoverable) commandRecovery.finished()
         if (clip.pointKey != null && routeRevision == routeAtStart && navigationSoundStream != 0 &&
             gpsStatus == NavigationGpsStatus.AVAILABLE
@@ -1282,7 +1315,7 @@ class MyLocationService : LifecycleService() {
             rememberWaitingTails(waiting)
             pendingTemporaryCompletion?.let { completionToRecover = it }
             for (clip in waiting) {
-                if (!clip.recoveredCommand) continue
+                if (clip.measured != null && !clip.recoveredCommand) continue
                 val key = clip.pointKey ?: continue
                 val odd = clip.odd ?: continue
                 commandRecovery.keepWaiting(PlaybackCommand(key, odd))
@@ -1305,6 +1338,7 @@ class MyLocationService : LifecycleService() {
         completionSpeech?.stop()
         measuredWarnings.dropQueuedPoints()
         pendingClips.clear()
+        pendingClipsForLimits.clear()
         pendingMeasuredClips.clear()
         clipQueues.values.forEach { it.clear() }
         audioEventsReady.trySend(Unit)
@@ -1440,12 +1474,11 @@ class MyLocationService : LifecycleService() {
             NavigationGpsWatchdog.isFresh(location.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos())
 
     private suspend fun processLocationUpdates() {
-        var receivedFirstFix = false
         // # Кодекс: используем одну GPS-точку для расчётов в обоих направлениях.
         for (currentLocation in locationUpdates) {
             // # Кодекс: не рассчитываем предупреждения по просроченным точкам из очереди.
             if (!canProcess(currentLocation)) continue
-            if (routeLoadJob?.isActive != true && receivedFirstFix) {
+            if (routeLoadJob?.isActive != true) {
                 val oddDirection = SharedPref.getValue(baseContext) != 0
                 val revisionAtStart = routeRevision
                 val mileageRouteId = requestedRouteId
@@ -1543,36 +1576,6 @@ class MyLocationService : LifecycleService() {
                         Log.d("MyLog49", "myPrev4001 => $myPrev4001")
                         Log.d("MyLog49", "myOgranichenie1 => $myOgranichenie1")
 
-                        if (dataListArray.isNotEmpty()) {
-                            val a = SharedPref.getValueDeleteSpeed(baseContext)
-                            val b = SharedPref.getValueDeleteKmStart(baseContext)
-                            val c = SharedPref.getValueDeletePkStart(baseContext)
-                            val d = SharedPref.getValueDeleteKmFinish(baseContext)
-                            val e = SharedPref.getValueDeletePkFinish(baseContext)
-                            var indexToRemove: Int? = null
-                            for ((index, number) in dataListArray.withIndex()) {
-                                if (number.speed == a && number.kmStart == b &&
-                                    number.pkStart == c && number.kmFinish == d &&
-                                    number.pkFinish == e) {
-                                    Log.d("MyLog153", "number.kmStart => ${number.kmStart}, " +
-                                            "number.pkStart => ${number.pkStart}, " +
-                                            "number.kmFinish => ${number.kmFinish}, " +
-                                            "number.pkFinish => ${number.pkFinish} " +
-                                            "number.speed ${number.speed}")
-                                    indexToRemove = index
-                                    break
-                                }
-                            }
-
-                            if (indexToRemove != null) {
-                                dataListArray.removeAt(indexToRemove)
-                            }
-                            SharedPref.setValueDeleteSpeed(baseContext, 0)
-                            SharedPref.setValueDeleteKmStart(baseContext, 0)
-                            SharedPref.setValueDeletePkStart(baseContext, 0)
-                            SharedPref.setValueDeleteKmFinish(baseContext, 0)
-                            SharedPref.setValueDeletePkFinish(baseContext, 0)
-                        }
 //                        Log.d("MyLog16", "mySpeed16 => $mySpeed")
                         Log.d("MyLog33", "myOgranichenieList => $myOgranichenieList")
                         Log.d("MyLog33", "myPrev400List => $myPrev400List")
@@ -1766,22 +1769,12 @@ class MyLocationService : LifecycleService() {
 
                         myLimitation.clear()
 
-                        val idNechetRemove = SharedPref.getValueDeleteId(baseContext)
-
-                        if (idNechetRemove != -1) {
-                            deletedIds.add(idNechetRemove) // Запоминаем ID, чтобы он больше не добавился
-                            // 1. Вызываем безопасное удаление
-                            removeItemById(idNechetRemove)
-
-                            // 2. Сразу же сбрасываем значение в SharedPref в дефолтное
-                            SharedPref.setValueDeleteId(baseContext, -1)
-                        }
 
                         // # Кодекс: убираем из списка также ограничения, удалённые группой ДУ-61.
                         val savedLimitationIds = dataListLimitationsNechet.mapTo(hashSetOf()) { it.idNechet }
                         activeLimitations.keys.retainAll(savedLimitationIds)
-                        deletedIds.retainAll(savedLimitationIds)
-                        announcedAdvance.keys.removeAll { (odd, id) -> odd && (id !in savedLimitationIds || id in deletedIds) }
+                        legacySpeedWarnings.beginUpdate(true, savedLimitationIds)
+                        announcedAdvance.keys.removeAll { (odd, id) -> odd && (id !in savedLimitationIds) }
 
                         uslNechet = SharedPref.getValueUsl(baseContext).toFloat()
                         sumCalculateUslNechet = (uslNechet * 14) + 50
@@ -1807,7 +1800,7 @@ class MyLocationService : LifecycleService() {
                             }
 
                             myLimitation.add(faktNachKmNechet + 2000)
-                            if (matchedRoute && idNechet !in deletedIds) {
+                            if (matchedRoute) {
                                 collectAdvanceWarning(
                                     idNechet,
                                     AdvanceLimitation(
@@ -1828,42 +1821,12 @@ class MyLocationService : LifecycleService() {
                                     val speed = item.speedNechet
                                     if (distance <= nachKm + 2000 && distance >= endKm - sumCalculateUslNechet && speed in allowedSpeeds){
 
-                                        if (idNechet > 0 && !deletedIds.contains(idNechet)) {
+                                        if (idNechet > 0) {
                                             val newItem = ListOgrFakt1( idService = idNechet, nachalo = titleStartNechet, piketNachalo = piketStartNechet, finish = titleFinishNechet, piketFinish = piketFinishNechet, speed = item.speedNechet)
                                             Log.d("MyLog154", "newItem => ${newItem.id}, ${newItem.idService}, ${newItem.nachalo}, ${newItem.piketNachalo}, ${newItem.finish}, ${newItem.piketFinish}, ${newItem.speed}")
                                             activeLimitations[newItem.idService] = newItem
                                         }
 
-                                        val idNechetUpdate = SharedPref.getValueUpdateId(baseContext)
-                                        val startKmNechetUpdate = SharedPref.getValueUpdateStartKm(baseContext)
-                                        val startPkNechetUpdate = SharedPref.getValueUpdateStartPk(baseContext)
-                                        val finishKmNechetUpdate = SharedPref.getValueUpdateStartFinish(baseContext)
-                                        val finishPkNechetUpdate = SharedPref.getValueUpdateFinishPk(baseContext)
-                                        val speedNechetUpdate = SharedPref.getValueUpdateSpeed(baseContext)
-                                        if (startKmNechetUpdate != 0 && !deletedIds.contains(idNechetUpdate)) {
-                                            if (speedNechetUpdate in allowedSpeeds) {
-                                                // Если скорость осталась равна списку allowedSpeeds — обновляем координаты
-                                                val newItemUpdate = ListOgrFakt1(
-                                                    idService = idNechetUpdate,
-                                                    nachalo = startKmNechetUpdate,
-                                                    piketNachalo = startPkNechetUpdate,
-                                                    finish = finishKmNechetUpdate,
-                                                    piketFinish = finishPkNechetUpdate,
-                                                    speed = speedNechetUpdate
-                                                )
-                                                updateItem(newItemUpdate)
-                                            } else {
-                                                // Если скорость изменилась на ту, которой нет в списке allowedSpeeds — удаляем этот элемент из списка км/ч!
-                                                removeItemById(idNechetUpdate)
-                                            }
-
-                                            SharedPref.setValueUpdateId(baseContext, 0)
-                                            SharedPref.setValueChetStart(baseContext, 0)
-                                            SharedPref.setValueUpdateStartPk(baseContext, 0)
-                                            SharedPref.setValueUpdateStartFinish(baseContext, 0)
-                                            SharedPref.setValueUpdateFinishPk(baseContext, 0)
-                                            SharedPref.setValueUpdateSpeed(baseContext, 0)
-                                        }
                                     }
                                 }
                             } else {
@@ -1871,23 +1834,14 @@ class MyLocationService : LifecycleService() {
                             }
 
                             // Предупреждение о превышении ограничения скорости
-
-                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 15){
-                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocation.speed * 3.6 >= 14 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 15 && isOgr15){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 15
-                                        legacySpeedingLimitId = idNechet
-                                        val myOgr = faktStartKmNechet - 100
-                                        Log.d("MyLog1", "myOgr = $myOgr")
-                                        myOgranichenie.add(myOgr)
-                                    }
-                                    isOgr15 = false
-                                } else if (currentLocation.speed * 3.6 <= 12 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 15) {
-                                    isOgr15 = true
-                                }
+                            if (matchedRoute && speedNechet in allowedSpeeds) {
+                                queueLegacySpeedWarning(
+                                    idNechet, faktNachKmNechet, faktEndKmNechet, speedNechet,
+                                    true, currentLocation.speed, sumCalculateUslNechet,
+                                )
                             }
+
+
 
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 15){
                                 myOgranichenie.clear()
@@ -1904,22 +1858,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 25){
-                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocation.speed * 3.6 >= 24 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 25 && isOgr25){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 25
-                                        legacySpeedingLimitId = idNechet
-                                        val myOgr = faktStartKmNechet - 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr25 = false
-                                } else if (currentLocation.speed * 3.6 <= 22 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 25) {
-                                    isOgr25 = true
-                                }
-                            }
 
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 25){
                                 myOgranichenie.clear()
@@ -1936,22 +1874,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 40){
-                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocation.speed * 3.6 >= 39 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 40 && isOgr40){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 40
-                                        legacySpeedingLimitId = idNechet
-                                        val myOgr = faktStartKmNechet - 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr40 = false
-                                } else if (currentLocation.speed * 3.6 <= 37 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 40) {
-                                    isOgr40 = true
-                                }
-                            }
 
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 40){
                                 myOgranichenie.clear()
@@ -1968,22 +1890,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 50){
-                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocation.speed * 3.6 >= 49 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 50 && isOgr50){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 50
-                                        legacySpeedingLimitId = idNechet
-                                        val myOgr = faktStartKmNechet - 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr50 = false
-                                } else if (currentLocation.speed * 3.6 <= 47 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 50) {
-                                    isOgr50 = true
-                                }
-                            }
 
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 50){
                                 myOgranichenie.clear()
@@ -2000,22 +1906,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 55){
-                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocation.speed * 3.6 >= 54 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 55 && isOgr55){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 55
-                                        legacySpeedingLimitId = idNechet
-                                        val myOgr = faktStartKmNechet - 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr55 = false
-                                } else if (currentLocation.speed * 3.6 <= 52 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 55) {
-                                    isOgr55 = true
-                                }
-                            }
 
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 55){
                                 myOgranichenie.clear()
@@ -2032,22 +1922,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 60){
-                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocation.speed * 3.6 >= 59 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 60 && isOgr60){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 60
-                                        legacySpeedingLimitId = idNechet
-                                        val myOgr = faktStartKmNechet - 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr60 = false
-                                } else if (currentLocation.speed * 3.6 <= 57 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 60) {
-                                    isOgr60 = true
-                                }
-                            }
 
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 60){
                                 myOgranichenie.clear()
@@ -2064,22 +1938,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 65){
-                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocation.speed * 3.6 >= 64 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 65 && isOgr65){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 65
-                                        legacySpeedingLimitId = idNechet
-                                        val myOgr = faktStartKmNechet - 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr65 = false
-                                } else if (currentLocation.speed * 3.6 <= 62 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 65) {
-                                    isOgr65 = true
-                                }
-                            }
 
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 65){
                                 myOgranichenie.clear()
@@ -2096,22 +1954,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 70){
-                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocation.speed * 3.6 >= 69 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 70 && isOgr70){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 70
-                                        legacySpeedingLimitId = idNechet
-                                        val myOgr = faktStartKmNechet - 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr70 = false
-                                } else if (currentLocation.speed * 3.6 <= 67 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 70) {
-                                    isOgr70 = true
-                                }
-                            }
 
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 70){
                                 myOgranichenie.clear()
@@ -2128,22 +1970,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance <= faktNachKmNechet && distance >= faktEndKmNechet - sumCalculateUslNechet && item.speedNechet == 75){
-                                val sumDistance = (faktNachKmNechet - faktEndKmNechet) + sumCalculateUslNechet
-                                if (currentLocation.speed * 3.6 >= 74 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 75 && isOgr75){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 75
-                                        legacySpeedingLimitId = idNechet
-                                        val myOgr = faktStartKmNechet - 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr75 = false
-                                } else if (currentLocation.speed * 3.6 <= 72 && distance <= faktNachKmNechet && distance >= (faktNachKmNechet - sumDistance) + 200 && item.speedNechet == 75) {
-                                    isOgr75 = true
-                                }
-                            }
 
                             if (distance <= faktEndKmNechet - sumCalculateUslNechet && distance >= faktEndKmNechet - sumCalculateUslNechet - 85 && item.speedNechet == 75){
                                 myOgranichenie.clear()
@@ -2363,36 +2189,6 @@ class MyLocationService : LifecycleService() {
                         myBrakeList = myBrakeListSet.toMutableList()
                         myPantographList = myPantographListSet.toMutableList()
 
-                        if (dataListArray.isNotEmpty()) {
-                            val a = SharedPref.getValueDeleteSpeed(baseContext)
-                            val b = SharedPref.getValueDeleteKmStart(baseContext)
-                            val c = SharedPref.getValueDeletePkStart(baseContext)
-                            val d = SharedPref.getValueDeleteKmFinish(baseContext)
-                            val e = SharedPref.getValueDeletePkFinish(baseContext)
-                            var indexToRemove: Int? = null
-                            for ((index, number) in dataListArray.withIndex()) {
-                                if (number.speed == a && number.kmStart == b &&
-                                    number.pkStart == c && number.kmFinish == d &&
-                                    number.pkFinish == e) {
-                                    Log.d("MyLog35", "number.kmStart => ${number.kmStart}, " +
-                                            "number.pkStart => ${number.pkStart}, " +
-                                            "number.kmFinish => ${number.kmFinish}, " +
-                                            "number.pkFinish => ${number.pkFinish} " +
-                                            "number.speed ${number.speed}")
-                                    indexToRemove = index
-                                    break
-                                }
-                            }
-
-                            if (indexToRemove != null) {
-                                dataListArray.removeAt(indexToRemove)
-                            }
-                            SharedPref.setValueDeleteSpeed(baseContext, 0)
-                            SharedPref.setValueDeleteKmStart(baseContext, 0)
-                            SharedPref.setValueDeletePkStart(baseContext, 0)
-                            SharedPref.setValueDeleteKmFinish(baseContext, 0)
-                            SharedPref.setValueDeletePkFinish(baseContext, 0)
-                        }
                         Log.d("MyLog33", "myOgranichenieList => $myOgranichenieList")
                         Log.d("MyLog33", "myPrev400List => $myPrev400List")
                         Log.d("MyLog33", "pantograph800List => $pantograph800List")
@@ -2598,22 +2394,12 @@ class MyLocationService : LifecycleService() {
 
                         myLimitation.clear()
 
-                        val idChetRemove = SharedPref.getValueDeleteId(baseContext)
-
-                        if (idChetRemove != -1) {
-                            deletedIds.add(idChetRemove) // Запоминаем ID, чтобы он больше не добавился
-                            // 1. Вызываем безопасное удаление
-                            removeItemById(idChetRemove)
-
-                            // 2. Сразу же сбрасываем значение в SharedPref в дефолтное
-                            SharedPref.setValueDeleteId(baseContext, -1)
-                        }
 
                         // # Кодекс: убираем из списка также ограничения, удалённые группой ДУ-61.
                         val savedLimitationIds = dataListLimitationsChet.mapTo(hashSetOf()) { it.idChet }
                         activeLimitations.keys.retainAll(savedLimitationIds)
-                        deletedIds.retainAll(savedLimitationIds)
-                        announcedAdvance.keys.removeAll { (odd, id) -> !odd && (id !in savedLimitationIds || id in deletedIds) }
+                        legacySpeedWarnings.beginUpdate(false, savedLimitationIds)
+                        announcedAdvance.keys.removeAll { (odd, id) -> !odd && (id !in savedLimitationIds) }
 
                         uslChet = SharedPref.getValueUsl(baseContext).toFloat()
                         sumCalculateUslChet = (uslChet * 14) + 50
@@ -2641,7 +2427,7 @@ class MyLocationService : LifecycleService() {
                             }
 
                             myLimitation.add(faktNachKmChet - 2000)
-                            if (matchedRoute && idChet !in deletedIds) {
+                            if (matchedRoute) {
                                 collectAdvanceWarning(
                                     idChet,
                                     AdvanceLimitation(
@@ -2662,42 +2448,12 @@ class MyLocationService : LifecycleService() {
                                     val speed = item.speedChet
                                     if (distance >= nachKm - 2000 && distance <= endKm + sumCalculateUslChet && speed in allowedSpeeds){
 
-                                        if (idChet > 0 && !deletedIds.contains(idChet)) {
+                                        if (idChet > 0) {
                                             val newItem = ListOgrFakt1( idService = idChet, nachalo = titleStartChet, piketNachalo = piketStartChet, finish = titleFinishChet, piketFinish = piketFinishChet, speed = item.speedChet)
                                             Log.d("MyLog154", "newItem => ${newItem.id}, ${newItem.idService}, ${newItem.nachalo}, ${newItem.piketNachalo}, ${newItem.finish}, ${newItem.piketFinish}, ${newItem.speed}")
                                             activeLimitations[newItem.idService] = newItem
                                         }
 
-                                        val idChetUpdate = SharedPref.getValueUpdateId(baseContext)
-                                        val startKmChetUpdate = SharedPref.getValueUpdateStartKm(baseContext)
-                                        val startPkChetUpdate = SharedPref.getValueUpdateStartPk(baseContext)
-                                        val finishKmChetUpdate = SharedPref.getValueUpdateStartFinish(baseContext)
-                                        val finishPkChetUpdate = SharedPref.getValueUpdateFinishPk(baseContext)
-                                        val speedChetUpdate = SharedPref.getValueUpdateSpeed(baseContext)
-                                        if (startKmChetUpdate != 0 && !deletedIds.contains(idChetUpdate)) {
-                                            if (speedChetUpdate in allowedSpeeds) {
-                                                // Если скорость осталась равна списку allowedSpeeds — обновляем координаты
-                                                val newItemUpdate = ListOgrFakt1(
-                                                    idService = idChetUpdate,
-                                                    nachalo = startKmChetUpdate,
-                                                    piketNachalo = startPkChetUpdate,
-                                                    finish = finishKmChetUpdate,
-                                                    piketFinish = finishPkChetUpdate,
-                                                    speed = speedChetUpdate
-                                                )
-                                                updateItem(newItemUpdate)
-                                            } else {
-                                                // Если скорость изменилась на ту, которой нет в списке allowedSpeeds — удаляем этот элемент из списка км/ч!
-                                                removeItemById(idChetUpdate)
-                                            }
-
-                                            SharedPref.setValueUpdateId(baseContext, 0)
-                                            SharedPref.setValueChetStart(baseContext, 0)
-                                            SharedPref.setValueUpdateStartPk(baseContext, 0)
-                                            SharedPref.setValueUpdateStartFinish(baseContext, 0)
-                                            SharedPref.setValueUpdateFinishPk(baseContext, 0)
-                                            SharedPref.setValueUpdateSpeed(baseContext, 0)
-                                        }
                                     }
                                 }
                             } else {
@@ -2705,23 +2461,14 @@ class MyLocationService : LifecycleService() {
                             }
 
                             // Предупреждение о превышении ограничения скорости
-
-                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 15){
-                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 14 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 15 && isOgr15){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 15
-                                        legacySpeedingLimitId = idChet
-                                        val myOgr = faktStartKmChet + 100
-                                        Log.d("MyLog1", "myOgr = $myOgr")
-                                        myOgranichenie.add(myOgr)
-                                    }
-                                    isOgr15 = false
-                                } else if (currentLocation.speed * 3.6 <= 12 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 15) {
-                                    isOgr15 = true
-                                }
+                            if (matchedRoute && speedChet in allowedSpeeds) {
+                                queueLegacySpeedWarning(
+                                    idChet, faktNachKmChet, faktEndKmChet, speedChet,
+                                    false, currentLocation.speed, sumCalculateUslChet,
+                                )
                             }
+
+
 
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 15){
                                 myOgranichenie.clear()
@@ -2738,22 +2485,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 25){
-                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 24 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 25 && isOgr25){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 25
-                                        legacySpeedingLimitId = idChet
-                                        val myOgr = faktStartKmChet + 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr25 = false
-                                } else if (currentLocation.speed * 3.6 <= 22 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 25) {
-                                    isOgr25 = true
-                                }
-                            }
 
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 25){
                                 myOgranichenie.clear()
@@ -2770,22 +2501,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 40){
-                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 39 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 40 && isOgr40){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 40
-                                        legacySpeedingLimitId = idChet
-                                        val myOgr = faktStartKmChet + 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr40 = false
-                                } else if (currentLocation.speed * 3.6 <= 37 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 40) {
-                                    isOgr40 = true
-                                }
-                            }
 
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 40){
                                 myOgranichenie.clear()
@@ -2802,22 +2517,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 50){
-                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 49 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 50 && isOgr50){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 50
-                                        legacySpeedingLimitId = idChet
-                                        val myOgr = faktStartKmChet + 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr50 = false
-                                } else if (currentLocation.speed * 3.6 <= 47 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 50) {
-                                    isOgr50 = true
-                                }
-                            }
 
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 50){
                                 myOgranichenie.clear()
@@ -2834,22 +2533,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 55){
-                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 54 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 55 && isOgr55){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 55
-                                        legacySpeedingLimitId = idChet
-                                        val myOgr = faktStartKmChet + 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr55 = false
-                                } else if (currentLocation.speed * 3.6 <= 52 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 55) {
-                                    isOgr55 = true
-                                }
-                            }
 
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 55){
                                 myOgranichenie.clear()
@@ -2866,22 +2549,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 60){
-                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 59 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 60 && isOgr60){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 60
-                                        legacySpeedingLimitId = idChet
-                                        val myOgr = faktStartKmChet + 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr60 = false
-                                } else if (currentLocation.speed * 3.6 <= 57 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 60) {
-                                    isOgr60 = true
-                                }
-                            }
 
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 60){
                                 myOgranichenie.clear()
@@ -2898,22 +2565,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 65){
-                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 64 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 65 && isOgr65){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 65
-                                        legacySpeedingLimitId = idChet
-                                        val myOgr = faktStartKmChet + 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr65 = false
-                                } else if (currentLocation.speed * 3.6 <= 62 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 65) {
-                                    isOgr65 = true
-                                }
-                            }
 
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 65){
                                 myOgranichenie.clear()
@@ -2930,22 +2581,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 70){
-                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 69 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 70 && isOgr70){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 70
-                                        legacySpeedingLimitId = idChet
-                                        val myOgr = faktStartKmChet + 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr70 = false
-                                } else if (currentLocation.speed * 3.6 <= 67 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 70) {
-                                    isOgr70 = true
-                                }
-                            }
 
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 70){
                                 myOgranichenie.clear()
@@ -2962,22 +2597,6 @@ class MyLocationService : LifecycleService() {
 
                             //---------------------------------------------------------------------------------------------------------------------------------------
 
-                            if (distance >= faktNachKmChet && distance <= faktEndKmChet + sumCalculateUslChet && item.speedChet == 75){
-                                val sumDistance = (faktEndKmChet - faktNachKmChet) + sumCalculateUslChet
-                                if (currentLocation.speed * 3.6 >= 74 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 75 && isOgr75){
-                                    if (isOgranichenie == 0) {
-                                        myOgranichenie.clear()
-                                        isOgranichenie = 75
-                                        legacySpeedingLimitId = idChet
-                                        val myOgr = faktStartKmChet + 100
-                                        myOgranichenie.add(myOgr)
-                                    }
-
-                                    isOgr75 = false
-                                } else if (currentLocation.speed * 3.6 <= 72 && distance >= faktNachKmChet && distance <= (faktNachKmChet + sumDistance) - 200 && item.speedChet == 75) {
-                                    isOgr75 = true
-                                }
-                            }
 
                             if (distance >= faktEndKmChet + sumCalculateUslChet && distance <= faktEndKmChet + sumCalculateUslChet + 85 && item.speedChet == 75){
                                 myOgranichenie.clear()
@@ -3275,7 +2894,6 @@ class MyLocationService : LifecycleService() {
                 sendLocData(locModel)
                 Log.d("MyLog", "distance: $distance")
             }
-            receivedFirstFix = true
         }
     }
 
@@ -3548,7 +3166,6 @@ class MyLocationService : LifecycleService() {
             } else measuredWarnings.onClipAttempt(clip, started = false)
         }
         for (entry in frame.advances) collectAdvanceWarning(entry.id, entry.limit, pendingAdvance)
-        if (!advanceOnly && SharedPref.getValueDeleteId(baseContext) != -1) SharedPref.setValueDeleteId(baseContext, -1)
         activeLimitations.clear()
         for (entry in frame.active) {
             val limit = entry.limit
@@ -44288,12 +43905,6 @@ class MyLocationService : LifecycleService() {
         }
     }
 
-    // # Кодекс: Обновляем ограничения непосредственно в состоянии обработчика GPS.
-    private fun updateItem(updatedItem: ListOgrFakt1) {
-        if (updatedItem.idService in activeLimitations) {
-            activeLimitations[updatedItem.idService] = updatedItem
-        }
-    }
 
     private fun removeItemById(idRemove: Int) {
         if (idRemove == -1) {
@@ -44329,6 +43940,7 @@ class MyLocationService : LifecycleService() {
         distanceKmList = emptyList()
         geoPointsTrack = arrayListOf()
         pendingClips.clear()
+        pendingClipsForLimits.clear()
         pendingMeasuredClips.clear()
         advanceVoice?.close()
         advanceVoice = null
@@ -44346,7 +43958,6 @@ class MyLocationService : LifecycleService() {
         activeLimitations.clear()
 
         // 2. Очищаем чёрный список удалённых ID (чтобы ID из чётного пути не блокировали нечётный при следующем старте)
-        deletedIds.clear()
 
         dataListLimitationsChet = emptyList()
         dataListBrakesChet = emptyList()

@@ -196,9 +196,9 @@
     <string name="track_export_failed">Не удалось сохранить файл маршрута</string>
 
     <!-- # Кодекс: подсказки и результат сохранения записанного маршрута. -->
-    <string name="recording_gps_gap_summary">Участков с возможной потерей 100 м или без точек на целом пикете: %1$d. Проверьте метраж.</string>
-    <string name="recording_gps_gap_detail">Около %1$s км — интервал %2$d с</string>
-    <string name="recording_gps_gap_more">Ещё пауз: %1$d</string>
+    <string name="recording_gps_gap_summary">Нет записанных точек внутри пикетов: %1$d. Проверьте маршрут.</string>
+    <string name="recording_gps_gap_detail">%1$d км, пикет %2$d</string>
+    <string name="recording_gps_gap_more">Ещё пропущенных пикетов: %1$d</string>
     <string name="track_save_distance">%1$s км</string>
     <string name="track_recovered_distance">Найдена незавершённая запись\n%1$s км</string>
     <string name="track_save_title_in_catalog">Такое название уже есть в каталоге. Введите другое название маршрута.</string>

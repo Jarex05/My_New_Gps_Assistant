@@ -90,6 +90,24 @@ interface DaoInterface {
     @Query("SELECT meters FROM recording_draft_points ORDER BY id DESC LIMIT 1")
     suspend fun lastRecordingDraftMeters(): Float?
 
+    @Query("SELECT MIN(meters) AS minMeters, MAX(meters) AS maxMeters FROM recording_draft_points")
+    suspend fun recordingDraftBounds(): RecordingDraftBounds
+
+    @Query("""
+        SELECT DISTINCT CAST(meters / 100 AS INTEGER)
+        FROM recording_draft_points
+        WHERE meters BETWEEN CAST(meters / 100 AS INTEGER) * 100 + 1
+            AND CAST(meters / 100 AS INTEGER) * 100 + 99
+    """)
+    suspend fun recordingDraftOccupiedPickets(): List<Int>
+
+    @Transaction
+    suspend fun recordingDraftMissingPickets(): List<Int> {
+        val (first, last) = recordingDraftBounds()
+        if (first == null || last == null) return emptyList()
+        return missingRecordingPickets(first, last, recordingDraftOccupiedPickets().toSet())
+    }
+
     @Query("SELECT * FROM recording_draft_points ORDER BY id")
     suspend fun recordingDraftPoints(): List<RecordingDraftPoint>
 
@@ -118,4 +136,12 @@ interface DaoInterface {
         insertTrack(points.toRecordedTrack(title))
         discardRecordingDraft()
     }
+}
+
+data class RecordingDraftBounds(val minMeters: Float?, val maxMeters: Float?)
+
+internal fun missingRecordingPickets(first: Float, last: Float, occupied: Set<Int>): List<Int> {
+    val firstFull = kotlin.math.ceil((first.toDouble() - 1) / 100).toInt().coerceAtLeast(0)
+    val lastFull = kotlin.math.floor((last.toDouble() - 99) / 100).toInt()
+    return (firstFull..lastFull).filterNot { it in occupied }
 }

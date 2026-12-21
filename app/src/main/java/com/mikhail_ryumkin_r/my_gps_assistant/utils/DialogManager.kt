@@ -2,7 +2,6 @@ package com.mikhail_ryumkin_r.my_gps_assistant.utils
 
 import android.app.AlertDialog
 import android.view.View
-import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.RecordingDraftGap
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.recordingDistanceKm
 import android.content.Context
 import android.graphics.Color
@@ -69,7 +68,7 @@ object DialogManager {
         context: Context,
         scope: CoroutineScope,
         distance: String,
-        gaps: List<RecordingDraftGap>,
+        missingPickets: List<Int>,
         recovered: Boolean,
         onDismiss: () -> Unit,
         discardTrack: suspend () -> Unit,
@@ -82,18 +81,18 @@ object DialogManager {
         dialog.setCanceledOnTouchOutside(false)
         val distanceText = if (recovered) R.string.track_recovered_distance else R.string.track_save_distance
         binding.tvDistance.text = context.getString(distanceText, distance)
-        binding.recordingGpsGapNotice.visibility = if (gaps.isEmpty()) View.GONE else View.VISIBLE
-        if (gaps.isNotEmpty()) {
+        binding.recordingGpsGapNotice.visibility = if (missingPickets.isEmpty()) View.GONE else View.VISIBLE
+        if (missingPickets.isNotEmpty()) {
             binding.recordingGpsGapNotice.text = buildString {
-                append(context.getString(R.string.recording_gps_gap_summary, gaps.size))
-                for (gap in gaps.take(3)) {
+                append(context.getString(R.string.recording_gps_gap_summary, missingPickets.size))
+                for (picket in missingPickets.take(3)) {
                     append('\n')
                     append(context.getString(R.string.recording_gps_gap_detail,
-                        recordingDistanceKm(gap.meters), (gap.durationMillis + 500) / 1000))
+                        picket / 10 + 1, picket % 10 + 1))
                 }
-                if (gaps.size > 3) {
+                if (missingPickets.size > 3) {
                     append('\n')
-                    append(context.getString(R.string.recording_gps_gap_more, gaps.size - 3))
+                    append(context.getString(R.string.recording_gps_gap_more, missingPickets.size - 3))
                 }
             }
         }

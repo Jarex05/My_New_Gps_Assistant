@@ -19,6 +19,28 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class RecordingDraftPersistenceTest {
     @Test
+    fun boundaryPointsDoNotFillARecordingPicketInEitherDirection() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, MainDb::class.java).build()
+        try {
+            val dao = database.getDao()
+            for (odd in listOf(false, true)) {
+                for ((meters, expected) in listOf(
+                    listOf(10_051f, 10_151f) to emptyList(),
+                    listOf(10_050f, 10_100f, 10_200f, 10_250f) to listOf(101),
+                )) {
+                    dao.discardRecordingDraft()
+                    val ordered = if (odd) meters.asReversed() else meters
+                    for (meter in ordered) dao.appendRecordingDraftPoint(RecordingDraftPoint(52.0, 120.0, meter))
+                    assertEquals(expected, dao.recordingDraftMissingPickets())
+                }
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun draftSurvivesReopeningAndIsClearedOnlyWhenSaved() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "recording-draft-${UUID.randomUUID()}.db"

@@ -21,7 +21,7 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class Du61RouteChooserTest {
     @Test
-    fun multipleRoutesShowAChoiceBeforeOpeningThePdfPicker() = runBlocking {
+    fun multipleRoutesShowAChoiceBeforeOpeningThePdfPicker(): Unit = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as MainApp
         val dao = app.database.getDao()
         val titles = List(2) { "ДУ-61 контрольный маршрут ${UUID.randomUUID()}" }

@@ -38,7 +38,6 @@ import com.mikhail_ryumkin_r.my_gps_assistant.location.locationModel.LocationMod
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.MainApp
 import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.RecordingDraftPoint
-import com.mikhail_ryumkin_r.my_gps_assistant.dbRoom.RecordingDraftGap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,9 +55,6 @@ class MyLocationServiceRecording : Service() {
     private var distance1Recording: Double = 0.0
     private var distance2Recording: Double = 0.0
     private val recordingCorrection = RecordingMileageCorrection()
-    private var lastRecordedMileage: Double? = null
-    private var lastRecordedFixNanos: Long? = null
-    private var gapMarkedSinceLastPoint = false
     private lateinit var geoPointsList: ArrayList<GeoPoint>
 
     var kmDistance: Int = 0
@@ -246,13 +242,6 @@ class MyLocationServiceRecording : Service() {
     }
 
     private suspend fun processRecordingFix(location: Location, update: RecordingGpsFilter.Update) {
-        val gapMillis = update.gapMillis
-        if (gapMillis != null && !draft.appendGap(RecordingDraftGap(distance1Recording.toFloat(), gapMillis))) {
-            recordingEvents.cancel()
-            reportRecordingFailure()
-            return
-        }
-        if (gapMillis != null) gapMarkedSinceLastPoint = true
         if (update.distanceMeters > 0f) {
             val oddDirection = SharedPref.getValueRecording(baseContext) != 0
             applyRecordingCorrections(oddDirection, update.distanceMeters)
@@ -260,26 +249,11 @@ class MyLocationServiceRecording : Service() {
         }
 
         if (update.recordPoint) {
-            val previousMileage = lastRecordedMileage
-            val previousFixNanos = lastRecordedFixNanos
-            if (!gapMarkedSinceLastPoint && previousMileage != null && previousFixNanos != null &&
-                skipsCompleteRecordingPicket(previousMileage, distance1Recording)
-            ) {
-                val duration = (location.elapsedRealtimeNanos - previousFixNanos) / 1_000_000
-                if (!draft.appendGap(RecordingDraftGap(previousMileage.toFloat(), duration))) {
-                    recordingEvents.cancel()
-                    reportRecordingFailure()
-                    return
-                }
-            }
             if (!draft.append(RecordingDraftPoint(location.latitude, location.longitude, distance1Recording.toFloat()))) {
                 recordingEvents.cancel()
                 reportRecordingFailure()
                 return
             }
-            lastRecordedMileage = distance1Recording
-            lastRecordedFixNanos = location.elapsedRealtimeNanos
-            gapMarkedSinceLastPoint = false
             geoPointsList.add(GeoPoint(location.latitude, location.longitude))
         }
 

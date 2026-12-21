@@ -125,8 +125,8 @@ class WarningRoutePersistenceTest {
         try {
             context.openOrCreateDatabase(fileName, Context.MODE_PRIVATE, null).use { db ->
                 listOf(
-                    MyDbNameClass.CREATE_TABLE_LIMITATIONS_CHET.substringBefore(", warning_route_id").replace(" AUTOINCREMENT", "") + ")",
-                    MyDbNameClass.CREATE_TABLE_LIMITATIONS_NECHET.substringBefore(", warning_route_id").replace(" AUTOINCREMENT", "") + ")",
+                    MyDbNameClass.CREATE_TABLE_LIMITATIONS_CHET.substringBefore(",warning_route_id").replace(" AUTOINCREMENT", "") + ")",
+                    MyDbNameClass.CREATE_TABLE_LIMITATIONS_NECHET.substringBefore(",warning_route_id").replace(" AUTOINCREMENT", "") + ")",
                     MyDbNameClass.CREATE_TABLE_BRAKE_CHET, MyDbNameClass.CREATE_TABLE_BRAKE_NECHET,
                     MyDbNameClass.CREATE_TABLE_PANTOGRAPH_CHET, MyDbNameClass.CREATE_TABLE_PANTOGRAPH_NECHET,
                     MyDbNameClass.CREATE_TABLE_CUSTOM_FIELD_CHET, MyDbNameClass.CREATE_TABLE_CUSTOM_FIELD_NECHET,
@@ -264,7 +264,9 @@ class WarningRoutePersistenceTest {
             limits.openDb()
             try {
                 val expected = setOf(WarningRouteBinding(7, null), WarningRouteBinding(8, null))
-                val even = limits.readDbDataLimitationsChet().filter { it.importSource == MyDbNameClass.DU61_SOURCE }
+                val allEven = limits.readDbDataLimitationsChet().filter { it.importSource == MyDbNameClass.DU61_SOURCE }
+                assertEquals(listOf(16, 16, 6942, 6942), allEven.map { it.startChet }.sorted())
+                val even = allEven.filter { it.startChet == 6942 }
                 val odd = limits.readDbDataLimitationsNechet().filter { it.importSource == MyDbNameClass.DU61_SOURCE }
                 assertEquals(2, even.size)
                 assertEquals(2, odd.size)

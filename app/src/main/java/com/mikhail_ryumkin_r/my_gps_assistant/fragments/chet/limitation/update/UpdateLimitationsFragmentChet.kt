@@ -13,7 +13,6 @@ import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.FragmentUpdateLimitationsChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
-import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import com.mikhail_ryumkin_r.my_gps_assistant.utils.showToast
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.readLimitationSpeed
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.saveOnMeasuredRoute
@@ -102,14 +101,6 @@ class UpdateLimitationsFragmentChet : Fragment() {
                         startKm, startPk, finishKm, finishPk, speed, switch, item.idChet, warningRoute = route,
                     )
             } ?: return
-            if (route == null) {
-                SharedPref.setValueUpdateStartKm(requireActivity(), startKm)
-                SharedPref.setValueUpdateStartPk(requireActivity(), startPk)
-                SharedPref.setValueUpdateStartFinish(requireActivity(), finishKm)
-                SharedPref.setValueUpdateFinishPk(requireActivity(), finishPk)
-                SharedPref.setValueUpdateSpeed(requireActivity(), speed)
-                SharedPref.setValueUpdateId(requireActivity(), item.idChet)
-            }
             showSavedWarning(R.id.action_updateLimitationsFragmentChet_to_listLimitationsFragmentChet, rowId)
             showToast("Сохранено!")
         }

@@ -383,7 +383,7 @@ class RecordingARouteFragment : Fragment() {
                     context = requireContext(),
                     scope = viewLifecycleOwner.lifecycleScope,
                     distance = recordingDistanceKm(meters),
-                    gaps = status.gaps,
+                    missingPickets = status.missingPickets,
                     recovered = recovered,
                     onDismiss = {
                         saveTrackDialog = null

@@ -2,7 +2,6 @@ package com.mikhail_ryumkin_r.my_gps_assistant.fragments.chet.limitation.list
 
 import android.annotation.SuppressLint
 import android.graphics.Color
-import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -16,7 +15,6 @@ import com.mikhail_ryumkin_r.my_gps_assistant.fragments.onEditorClick
 import com.mikhail_ryumkin_r.my_gps_assistant.databinding.ItemLimitationsChetBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.ListItemLimitationsChet
 import com.mikhail_ryumkin_r.my_gps_assistant.db.limitation.MyDbManagerLimitations
-import com.mikhail_ryumkin_r.my_gps_assistant.utils.SharedPref
 import kotlin.collections.ArrayList
 import com.mikhail_ryumkin_r.my_gps_assistant.db.WarningRouteBinding
 import com.mikhail_ryumkin_r.my_gps_assistant.fragments.warningRouteLabel
@@ -94,25 +92,6 @@ class AdapterLimitationsChet(listMain: ArrayList<ListItemLimitationsChet>, priva
     fun removeItemLimitationsChet(pos: Int, dbManagerLimitations: MyDbManagerLimitations){
         if (pos !in listArray.indices) return
         dbManagerLimitations.deleteDbDataLimitationsChet(listArray[pos].idChet)
-        var idChet = 0
-        var a = 0
-        var b = 0
-        var c = 0
-        var d = 0
-        var e = 0
-        idChet = listArray[pos].idChet
-        a = listArray[pos].speedChet
-        b = listArray[pos].startChet
-        c = listArray[pos].picketStartChet
-        d = listArray[pos].finishChet
-        e = listArray[pos].picketFinishChet
-        listLimitationsFragmentChet.view?.let { SharedPref.setValueDeleteId(it.context, idChet) }
-        listLimitationsFragmentChet.view?.let { SharedPref.setValueDeleteSpeed(it.context, a) }
-        listLimitationsFragmentChet.view?.let { SharedPref.setValueDeleteKmStart(it.context, b) }
-        listLimitationsFragmentChet.view?.let { SharedPref.setValueDeleteKmFinish(it.context, d) }
-        listLimitationsFragmentChet.view?.let { SharedPref.setValueDeletePkStart(it.context, c) }
-        listLimitationsFragmentChet.view?.let { SharedPref.setValueDeletePkFinish(it.context, e) }
-        Log.d("MyLog153", "${listArray[pos].idChet}")
         listArray.removeAt(pos)
         notifyItemRemoved(pos)
     }
